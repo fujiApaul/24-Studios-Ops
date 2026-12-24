@@ -1,19 +1,66 @@
-import { Button } from "@/components/ui/button";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { AppShell } from "@/components/layout/AppShell";
+import { ModulePlaceholderPage } from "@/components/layout/ModulePlaceholderPage";
+import {
+  PendingOnlyRoute,
+  PublicOnlyRoute,
+  RequireActiveAuth,
+  RoleGuard,
+  RoleHomeRedirect,
+} from "@/components/layout/RouteGuards";
+import { Toaster } from "@/components/ui/sonner";
+import { APP_ROUTES } from "@/config/navigation";
+import { AuthProvider } from "@/features/auth/AuthProvider";
+import { LoginPage } from "@/features/auth/LoginPage";
+import { PendingActivationPage } from "@/features/auth/PendingActivationPage";
 
 export function App() {
   return (
-    <main className="flex min-h-screen items-center justify-center p-6">
-      <div className="w-full max-w-md rounded-md border bg-card p-6">
-        <p className="section-kicker text-brand">24 Studios</p>
-        <h1 className="font-display mt-1 text-2xl font-semibold">
-          Studio Ops Ready
-        </h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Tailwind v4, editorial tokens, and shadcn/ui are wired up.
-        </p>
-        <Button className="mt-4">Phase 0 Verified</Button>
-      </div>
-    </main>
+    <BrowserRouter>
+      <AuthProvider>
+        <Routes>
+          <Route
+            path="/login"
+            element={
+              <PublicOnlyRoute>
+                <LoginPage />
+              </PublicOnlyRoute>
+            }
+          />
+
+          <Route
+            path="/pending-activation"
+            element={
+              <PendingOnlyRoute>
+                <PendingActivationPage />
+              </PendingOnlyRoute>
+            }
+          />
+
+          <Route element={<RequireActiveAuth />}>
+            <Route element={<AppShell />}>
+              <Route index element={<RoleHomeRedirect />} />
+
+              {APP_ROUTES.map((route) => (
+                <Route
+                  key={route.path}
+                  path={route.path}
+                  element={
+                    <RoleGuard allowedRoles={route.allowedRoles}>
+                      <ModulePlaceholderPage route={route} />
+                    </RoleGuard>
+                  }
+                />
+              ))}
+            </Route>
+          </Route>
+
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+
+        <Toaster position="top-right" />
+      </AuthProvider>
+    </BrowserRouter>
   );
 }
 

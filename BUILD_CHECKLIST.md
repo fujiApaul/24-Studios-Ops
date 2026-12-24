@@ -66,18 +66,18 @@ Use this file to track progress from zero to launch. Work **one phase at a time*
 **Goal:** Working login, role-based navigation, staff activation, and verified security walls.
 
 ### Build Tasks (Open Fresh Antigravity Chat #1)
-- [ ] `[Antigravity]` Create `src/lib/supabase.ts`, `src/lib/format.ts` (PHP `₱`, `Asia/Manila` dates, CSV helper), and `src/lib/offline.ts`.
-- [ ] `[Antigravity]` Build `AuthProvider`, `LoginPage` (with full `24 STUDIOS` lockup), `PendingActivationPage`, and `RoleGuard`.
-- [ ] `[Antigravity]` Build responsive `AppShell` (left sidebar on desktop, collapsible rail on tablet, bottom nav on mobile) and placeholder pages for each route.
-- [ ] `[Antigravity]` Build Admin `StaffManagementPage` (activate/deactivate staff, set role, set `daily_rate`) and `SettingsPage` (`studio_settings`: reservation fee, SLA hours, daily-rate thresholds).
-- [ ] `[Copilot]` Tweak spacing, labels, or logo sizing by hand if needed.
-- [ ] `[Manual]` Run `npm run build` and commit (`feat: phase 1 auth and shell`).
+- [x] `[Antigravity]` Create `src/lib/supabase.ts`, `src/lib/format.ts` (PHP `₱`, `Asia/Manila` dates, CSV helper), and `src/lib/offline.ts`.
+- [x] `[Antigravity]` Build `AuthProvider`, `LoginPage` (with full `24 STUDIOS` lockup), `PendingActivationPage`, and `RoleGuard`.
+- [x] `[Antigravity]` Build responsive `AppShell` (left sidebar on desktop, collapsible rail on tablet, bottom nav on mobile) and placeholder pages for each route.
+- [x] `[Antigravity]` Build Admin `StaffManagementPage` (activate/deactivate staff, set role, set `daily_rate`) and `SettingsPage` (`studio_settings`: reservation fee, SLA hours, daily-rate thresholds).
+- [x] `[Copilot]` Tweak spacing, labels, or logo sizing by hand if needed.
+- [x] `[Manual]` Run `npm run build` and commit (`feat: phase 1 auth and shell`).
 
 **Green Light Check (Test in Normal + Incognito Windows)**
-- [ ] Logging in as the **unactivated** test staff account lands on `PendingActivationPage` and cannot access POS, Kanban, or Settings.
-- [ ] Activating that staff account and setting a daily rate from Admin immediately grants access on refresh.
-- [ ] As **Staff**, you can only see Staff tabs (no Dashboard, no Payroll Admin, no Staff Management).
-- [ ] As **Staff**, trying to update your own `role` or `daily_rate` via browser DevTools is rejected by Supabase RLS.
+- [x] Logging in as the **unactivated** test staff account lands on `PendingActivationPage` and cannot access POS, Kanban, or Settings.
+- [x] Activating that staff account and setting a daily rate from Admin immediately grants access on refresh.
+- [x] As **Staff**, you can only see Staff tabs (no Dashboard, no Payroll Admin, no Staff Management).
+- [x] As **Staff**, trying to update your own `role` or `daily_rate` via browser DevTools is rejected by Supabase RLS.
 
 ---
 
