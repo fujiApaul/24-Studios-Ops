@@ -71,7 +71,7 @@ function SidebarContent({
   const initials = getInitials(displayName);
 
   return (
-    <div className="flex h-full flex-col bg-card">
+    <div className="flex h-full flex-col justify-start bg-card">
       <div className="flex h-16 shrink-0 items-center gap-2.5 border-b border-[#E5E5E3] px-5">
         <img
           src="/icons/logo-mark.svg"
@@ -202,7 +202,7 @@ export function AppShell() {
   return (
     <div className="flex min-h-screen w-full bg-background">
       {/* Desktop & tablet persistent sidebar */}
-      <aside className="sticky top-0 hidden h-screen shrink-0 border-r border-[#E5E5E3] bg-card md:flex md:w-56 md:flex-col lg:w-60">
+      <aside className="sticky top-0 hidden h-screen shrink-0 justify-start border-r border-[#E5E5E3] bg-card md:flex md:w-56 md:flex-col lg:w-60">
         <SidebarContent
           role={role}
           displayName={displayName}
@@ -263,7 +263,7 @@ export function AppShell() {
           <RoleBadge role={role} />
         </header>
 
-        <main className="min-w-0 flex-1 overflow-x-hidden px-4 py-6 sm:px-6 md:px-8 md:py-8">
+        <main className="min-w-0 flex-1 overflow-x-clip px-4 py-6 sm:px-6 md:px-8 md:py-8">
           <div className="mx-auto w-full max-w-[1400px]">
             <Outlet />
           </div>

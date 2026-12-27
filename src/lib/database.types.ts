@@ -1,4 +1,4 @@
-﻿export type Json =
+export type Json =
   | string
   | number
   | boolean
@@ -410,6 +410,7 @@ export type Database = {
       }
       packages: {
         Row: {
+          allow_promotions: boolean
           allowed_backdrop_ids: string[] | null
           available_from: string | null
           available_until: string | null
@@ -432,6 +433,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          allow_promotions?: boolean
           allowed_backdrop_ids?: string[] | null
           available_from?: string | null
           available_until?: string | null
@@ -453,6 +455,7 @@ export type Database = {
           sort_order?: number
         }
         Update: {
+          allow_promotions?: boolean
           allowed_backdrop_ids?: string[] | null
           available_from?: string | null
           available_until?: string | null

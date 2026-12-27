@@ -99,8 +99,9 @@ Use this file to track progress from zero to launch. Work **one phase at a time*
 
 **Green Light Check**
 - [ ] Selecting 2 backdrops on *Quick Snap* prompts to add `Additional Backdrop Color (₱100)`; *Out of Stock* backdrops cannot be selected.
-- [ ] Applying the 20% ID per-head promo on a 2-pax package with 1 eligible head deducts exactly 10% of the package price (and blocks submission if `Valid ID Verified` is unchecked).
-- [ ] Booking a *Solo/Duo* session with a ₱300 GCash deposit attaches `FREE Coin Purse` (`29/30 left`), then settling the remaining balance in Cash marks the order `Paid` and records two separate rows in `order_payments`.
+- [ ] *Quick Snap* (`allow_promotions = false`) is exempt from all discounts, promo codes, and freebie vouchers (auto-detached if selected, disabled in Promotions panel, rejected by `create_pos_order`), while Admin Manual Discount remains available.
+- [ ] Applying the 10% Student ID per-head promo (`STU10`) on an eligible 2-pax package (e.g., *Classic Duo*) with 1 eligible head deducts exactly 5% of the package price (and blocks submission if `Valid ID Verified` is unchecked).
+- [ ] Booking *Classic Duo* (eligible Solo/Duo) with a ₱300 GCash deposit attaches `FREE Coin Purse` (`29/30 left`), then settling the remaining balance in Cash marks the order `Paid` and records two separate rows in `order_payments`.
 - [ ] Voiding that order as Admin requires a reason and bumps `FREE Coin Purse` back to `30/30 left`.
 - [ ] As **Staff**, the `Manual Discount` input is hidden and rejected by the RPC if forced.
 

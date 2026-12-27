@@ -142,7 +142,7 @@ export function LoginPage() {
           <Button
             type="submit"
             disabled={isSubmitting}
-            className="min-h-11 w-full rounded-md bg-primary text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            className="min-h-11 w-full rounded-md bg-primary text-sm font-medium text-primary-foreground hover:bg-[#75171A]"
           >
             {isSubmitting ? (
               <>

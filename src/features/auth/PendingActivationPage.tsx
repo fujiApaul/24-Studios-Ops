@@ -96,7 +96,7 @@ export function PendingActivationPage() {
             type="button"
             onClick={handleCheckStatus}
             disabled={isChecking || isSigningOut}
-            className="min-h-11 flex-1 rounded-md bg-primary text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            className="min-h-11 flex-1 rounded-md bg-primary text-sm font-medium text-primary-foreground hover:bg-[#75171A]"
           >
             {isChecking ? (
               <>

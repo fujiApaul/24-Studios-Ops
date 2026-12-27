@@ -47,42 +47,42 @@ INSERT INTO public.packages (
   id, name, category, price, duration_mins, min_pax, max_pax, included_pets,
   included_backdrops_limit, allowed_backdrop_ids,
   included_strips, included_polaroids, included_postcards,
-  perks_summary, badge_label, available_from, available_until, is_active, sort_order
+  perks_summary, badge_label, available_from, available_until, allow_promotions, is_active, sort_order
 )
 VALUES
   -- Solo to Duo
-  ('10000000-0000-4000-8000-000000000001', 'Quick Snap',   'solo_duo', 350.00,  10, 1, 2, 1, 1,    NULL, 2, 0, 0, 'Unli use of props; All digital copies', NULL, NULL, NULL, true, 1),
-  ('10000000-0000-4000-8000-000000000002', 'Classic Duo',  'solo_duo', 500.00,  20, 1, 2, 1, 2,    NULL, 2, 1, 0, 'Unli use of props; All digital copies', NULL, NULL, NULL, true, 2),
-  ('10000000-0000-4000-8000-000000000003', 'Gold Duo',     'solo_duo', 700.00,  30, 1, 2, 1, NULL, NULL, 2, 1, 1, 'Unli use of props; All digital copies', NULL, NULL, NULL, true, 3),
-  ('10000000-0000-4000-8000-000000000004', 'Platinum Duo', 'solo_duo', 900.00,  45, 1, 2, 1, NULL, NULL, 2, 2, 1, 'Unli use of props; All digital copies', NULL, NULL, NULL, true, 4),
-  ('10000000-0000-4000-8000-000000000005', 'Diamond Duo',  'solo_duo', 1200.00, 60, 1, 2, 1, NULL, NULL, 2, 2, 2, 'Unli use of props; All digital copies', NULL, NULL, NULL, true, 5),
+  ('10000000-0000-4000-8000-000000000001', 'Quick Snap',   'solo_duo', 350.00,  10, 1, 2, 1, 1,    NULL, 2, 0, 0, 'Unli use of props; All digital copies', NULL, NULL, NULL, false, true, 1),
+  ('10000000-0000-4000-8000-000000000002', 'Classic Duo',  'solo_duo', 500.00,  20, 1, 2, 1, 2,    NULL, 2, 1, 0, 'Unli use of props; All digital copies', NULL, NULL, NULL, true, true, 2),
+  ('10000000-0000-4000-8000-000000000003', 'Gold Duo',     'solo_duo', 700.00,  30, 1, 2, 1, NULL, NULL, 2, 1, 1, 'Unli use of props; All digital copies', NULL, NULL, NULL, true, true, 3),
+  ('10000000-0000-4000-8000-000000000004', 'Platinum Duo', 'solo_duo', 900.00,  45, 1, 2, 1, NULL, NULL, 2, 2, 1, 'Unli use of props; All digital copies', NULL, NULL, NULL, true, true, 4),
+  ('10000000-0000-4000-8000-000000000005', 'Diamond Duo',  'solo_duo', 1200.00, 60, 1, 2, 1, NULL, NULL, 2, 2, 2, 'Unli use of props; All digital copies', NULL, NULL, NULL, true, true, 5),
 
   -- Group
-  ('10000000-0000-4000-8000-000000000006', 'Classic Group',      'group', 1100.00, 30, 1, 5, 1, NULL, NULL, 4, 2, 0, 'Unli use of props; All digital copies', NULL, NULL, NULL, true, 10),
-  ('10000000-0000-4000-8000-000000000007', 'Diamond Group',      'group', 1500.00, 60, 1, 5, 1, NULL, NULL, 4, 2, 1, 'Unli use of props; All digital copies', NULL, NULL, NULL, true, 11),
-  ('10000000-0000-4000-8000-000000000008', 'Classic Group Plus', 'group', 1400.00, 30, 1, 8, 1, NULL, NULL, 4, 2, 2, 'Unli use of props; All digital copies', NULL, NULL, NULL, true, 12),
-  ('10000000-0000-4000-8000-000000000009', 'Diamond Group Plus', 'group', 2000.00, 60, 1, 8, 1, NULL, NULL, 4, 2, 3, 'Unli use of props; All digital copies', NULL, NULL, NULL, true, 13),
+  ('10000000-0000-4000-8000-000000000006', 'Classic Group',      'group', 1100.00, 30, 1, 5, 1, NULL, NULL, 4, 2, 0, 'Unli use of props; All digital copies', NULL, NULL, NULL, true, true, 10),
+  ('10000000-0000-4000-8000-000000000007', 'Diamond Group',      'group', 1500.00, 60, 1, 5, 1, NULL, NULL, 4, 2, 1, 'Unli use of props; All digital copies', NULL, NULL, NULL, true, true, 11),
+  ('10000000-0000-4000-8000-000000000008', 'Classic Group Plus', 'group', 1400.00, 30, 1, 8, 1, NULL, NULL, 4, 2, 2, 'Unli use of props; All digital copies', NULL, NULL, NULL, true, true, 12),
+  ('10000000-0000-4000-8000-000000000009', 'Diamond Group Plus', 'group', 2000.00, 60, 1, 8, 1, NULL, NULL, 4, 2, 3, 'Unli use of props; All digital copies', NULL, NULL, NULL, true, true, 13),
 
   -- Birthday
-  ('10000000-0000-4000-8000-000000000010', 'Classic Birthday', 'birthday', 850.00,  30, 1, 1, 1, NULL, NULL, 2, 2, 2, 'Unli use of props; All digital copies; Free 1 gift; Free 1-2 number balloons', NULL, NULL, NULL, true, 20),
-  ('10000000-0000-4000-8000-000000000011', 'Premium Birthday', 'birthday', 1300.00, 60, 1, 1, 1, NULL, NULL, 4, 4, 2, 'Unli use of props; All digital copies; Free 1 gift; Free 1-2 number balloons', NULL, NULL, NULL, true, 21),
+  ('10000000-0000-4000-8000-000000000010', 'Classic Birthday', 'birthday', 850.00,  30, 1, 1, 1, NULL, NULL, 2, 2, 2, 'Unli use of props; All digital copies; Free 1 gift; Free 1-2 number balloons', NULL, NULL, NULL, true, true, 20),
+  ('10000000-0000-4000-8000-000000000011', 'Premium Birthday', 'birthday', 1300.00, 60, 1, 1, 1, NULL, NULL, 4, 4, 2, 'Unli use of props; All digital copies; Free 1 gift; Free 1-2 number balloons', NULL, NULL, NULL, true, true, 21),
 
   -- Seasonal Christmas Packages
   ('10000000-0000-4000-8000-000000000101', 'Merry in Velvet',  'seasonal', 999.00,  15, 1, 2, 1, 1,
     ARRAY['20000000-0000-4000-8000-000000000101'::uuid],
-    0, 2, 1, 'Merry in Velvet backdrop; Free 1 gift; All digital copies', 'Christmas Promo', '2026-12-01', '2026-12-31', true, 30),
+    0, 2, 1, 'Merry in Velvet backdrop; Free 1 gift; All digital copies', 'Christmas Promo', '2026-12-01', '2026-12-31', true, true, 30),
 
   ('10000000-0000-4000-8000-000000000102', 'Peek-a-Boo',       'seasonal', 700.00,  15, 1, 4, 1, 1,
     ARRAY['20000000-0000-4000-8000-000000000102'::uuid],
-    2, 0, 0, 'Peek-a-Boo backdrop; Free 1 gift; All digital copies', 'Christmas Promo', '2026-12-01', '2026-12-31', true, 31),
+    2, 0, 0, 'Peek-a-Boo backdrop; Free 1 gift; All digital copies', 'Christmas Promo', '2026-12-01', '2026-12-31', true, true, 31),
 
   ('10000000-0000-4000-8000-000000000103', 'Santa''s Surprise','seasonal', 850.00,  15, 1, 4, 1, 1,
     ARRAY['20000000-0000-4000-8000-000000000103'::uuid],
-    2, 0, 0, 'Santa''s Surprise backdrop; Free 1 gift; All digital copies', 'Christmas Promo', '2026-12-01', '2026-12-31', true, 32),
+    2, 0, 0, 'Santa''s Surprise backdrop; Free 1 gift; All digital copies', 'Christmas Promo', '2026-12-01', '2026-12-31', true, true, 32),
 
   ('10000000-0000-4000-8000-000000000104', 'Merry Together',   'seasonal', 1300.00, 25, 1, 2, 1, 2,
     ARRAY['20000000-0000-4000-8000-000000000101'::uuid, '20000000-0000-4000-8000-000000000102'::uuid, '20000000-0000-4000-8000-000000000103'::uuid],
-    2, 1, 1, 'Merry in Velvet (15 mins) + choice of Peek-a-Boo or Santa''s Surprise (10 mins); Free 1 gift; All digital copies', 'Christmas Promo', '2026-12-01', '2026-12-31', true, 33)
+    2, 1, 1, 'Merry in Velvet (15 mins) + choice of Peek-a-Boo or Santa''s Surprise (10 mins); Free 1 gift; All digital copies', 'Christmas Promo', '2026-12-01', '2026-12-31', true, true, 33)
 ON CONFLICT (id) DO NOTHING;
 
 -- 4. Add-ons (13 Items Across 4 Categories)
@@ -117,7 +117,7 @@ INSERT INTO public.promotions (
   starts_at, ends_at, is_active
 )
 VALUES
-  ('40000000-0000-4000-8000-000000000001', 'Valid ID Per-Head Discount (20%)', 'ID20', 'percent_per_head', 20.00, NULL,
+  ('40000000-0000-4000-8000-000000000001', 'Student ID Per-Head Discount (10%)', 'STU10', 'percent_per_head', 10.00, NULL,
     NULL, NULL, true, false, NULL, NULL, NULL, true),
 
   ('40000000-0000-4000-8000-000000000002', 'Attendee Voucher: +5 Mins Photo Session', 'VOUCH5M', 'freebie_voucher', 0,

@@ -13,6 +13,9 @@ import { APP_ROUTES } from "@/config/navigation";
 import { AuthProvider } from "@/features/auth/AuthProvider";
 import { LoginPage } from "@/features/auth/LoginPage";
 import { PendingActivationPage } from "@/features/auth/PendingActivationPage";
+import { CatalogAdminPage } from "@/features/pos/CatalogAdminPage";
+import { PosPage } from "@/features/pos/PosPage";
+import { PromosAdminPage } from "@/features/pos/PromosAdminPage";
 
 export function App() {
   return (
@@ -41,17 +44,30 @@ export function App() {
             <Route element={<AppShell />}>
               <Route index element={<RoleHomeRedirect />} />
 
-              {APP_ROUTES.map((route) => (
-                <Route
-                  key={route.path}
-                  path={route.path}
-                  element={
-                    <RoleGuard allowedRoles={route.allowedRoles}>
-                      <ModulePlaceholderPage route={route} />
-                    </RoleGuard>
-                  }
-                />
-              ))}
+              {APP_ROUTES.map((route) => {
+                const pageElement =
+                  route.path === "/pos" ? (
+                    <PosPage />
+                  ) : route.path === "/catalog" ? (
+                    <CatalogAdminPage />
+                  ) : route.path === "/promotions" ? (
+                    <PromosAdminPage />
+                  ) : (
+                    <ModulePlaceholderPage route={route} />
+                  );
+
+                return (
+                  <Route
+                    key={route.path}
+                    path={route.path}
+                    element={
+                      <RoleGuard allowedRoles={route.allowedRoles}>
+                        {pageElement}
+                      </RoleGuard>
+                    }
+                  />
+                );
+              })}
             </Route>
           </Route>
 

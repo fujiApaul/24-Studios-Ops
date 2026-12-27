@@ -140,6 +140,7 @@ Migration file: `supabase/migrations/0001_init.sql`
 | `badge_label` | `text` | Optional UI tag, e.g., `Christmas Promo` |
 | `available_from` | `date` | Nullable; seasonal start date (inclusive) |
 | `available_until` | `date` | Nullable; seasonal end date (inclusive, `>= available_from`) |
+| `allow_promotions` | `boolean NOT NULL DEFAULT true` | `false` exempts package from promos, ID discounts & freebies (Admin Manual Discount still allowed) |
 | `is_active` | `boolean NOT NULL DEFAULT true` | Soft delete / manual switch |
 | `sort_order` | `int NOT NULL DEFAULT 0` | |
 
@@ -428,7 +429,7 @@ Migration file: `supabase/migrations/0001_init.sql`
 
 ## 6. Module UX & Responsive Layout Rules
 
-Visual aesthetic follows `.agents/rules/design-system.md` (Light Mode editorial monochrome + Aperture Crimson `#8F1D21`, `Plus Jakarta Sans` + `Playfair Display`, crisp `1px` borders, `tabular-nums`, `>= 44px` touch targets).
+Visual aesthetic follows `.agents/rules/design-system.md` (Light Mode editorial paper canvas with `#111111` ink, Aperture Crimson `#8F1D21` / hover `#75171A` primary controls & active indicators, `#DC2626` destructive actions, `Plus Jakarta Sans` + `Playfair Display`, crisp `1px` borders, `tabular-nums`, `>= 44px` touch targets).
 
 | Surface | Primary Device | Navigation Pattern | Priority Screens |
 |---|---|---|---|
@@ -511,7 +512,7 @@ Build sequentially. Do not start the next phase until the current phase passes i
 
 2. **Phase 2 — POS Catalog, Multi-Backdrop, Bookings & Promotions**
    - Build `CatalogAdminPage` (packages, add-ons, solid/themed backdrops), `PromosAdminPage` (discounts, freebies, redemption caps), `PosPage`, `OpenDepositsTab`, and `OrdersHistoryTab`.
-   - *Verify:* Multi-backdrop orders save to `order_backdrops` and block `out` colors; seasonal packages/promos respect date windows; `get_active_promotions()` shows accurate remaining counts for `staff`; `percent_per_head` enforces `id_verified` and computes exact server-side share; capped freebies stop at `max_redemptions` and release a slot when voided; ₱300 booking deposit (GCash) + later balance settlement (Cash) records two distinct `order_payments` rows on their respective dates; `staff` cannot apply `manual_discount_amount`.
+   - *Verify:* Multi-backdrop orders save to `order_backdrops` and block `out` colors; seasonal packages/promos respect date windows; `get_active_promotions()` shows accurate remaining counts for `staff`; `Quick Snap` (`allow_promotions = false`) blocks all promo codes, ID discounts, and freebie vouchers in UI and `create_pos_order` (Admin manual discount override still allowed); `STU10` (10% Student ID `percent_per_head`) enforces `id_verified` and deducts exact server-side share (e.g., 1 eligible head on a 2-pax package = 5% off package price); capped freebies stop at `max_redemptions` and release a slot when voided; ₱300 booking deposit (GCash) + later balance settlement (Cash) records two distinct `order_payments` rows on their respective dates; `staff` cannot apply `manual_discount_amount`.
 
 3. **Phase 3 — Attendance, Overrides & Schedules**
    - Build `ClockCard`, personal attendance view, `ShiftsPage` (weekly grid), and Admin `AttendanceOverridesGrid`.

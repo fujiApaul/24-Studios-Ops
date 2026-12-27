@@ -33,8 +33,9 @@ Minimal editorial aesthetic built around high contrast, flat bordered cards, and
 
 - **Canvas Background:** `#F8F8F7` (paper neutral)
 - **Card Surface:** `#FFFFFF` with `1px` `#E5E5E3` border and `6px` border radius
-- **Primary Action:** `#111111` solid button with white text
-- **Brand Accent:** `#8F1D21` (*Aperture Crimson*) for uppercase section kickers, active indicators, and urgent states
+- **Primary Action & Accent:** `#8F1D21` (*Aperture Crimson*, hover `#75171A`) for primary buttons, active tabs/underlines, switches, checkboxes, focus rings, section kickers, and active indicators
+- **Primary Ink:** `#111111` for headings, body text, and tabular numerals
+- **Destructive / Danger:** `#DC2626` for destructive actions (e.g., `Void Order`) and validation errors
 - **Typography:** *Playfair Display* for page headings; *Plus Jakarta Sans* for UI copy, metadata, and tabular numerals
 - **Brand & App Icons:** `logo-mark.svg`, `logo-lockup.svg`, and RealFaviconGenerator favicon/PWA suite in `public/icons/`
 
