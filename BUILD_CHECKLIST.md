@@ -111,17 +111,17 @@ Use this file to track progress from zero to launch. Work **one phase at a time*
 **Goal:** Reliable server-stamped clock-in/out and daily-rate attendance tracking that prevents double-pay.
 
 ### Build Tasks (Open Fresh Antigravity Chat #3)
-- [ ] `[Antigravity]` Build `ClockCard` (one-tap Clock In / Clock Out via RPCs, live elapsed timer, prominent alert if an unclosed shift exists from a prior date).
-- [ ] `[Antigravity]` Build personal `AttendanceHistory` (own logs + daily credits) and personal view of `ShiftsPage`.
-- [ ] `[Antigravity]` Build Admin `ShiftsPage` (weekly schedule grid with shift start/end and role tags).
-- [ ] `[Antigravity]` Build Admin `AttendanceOverridesGrid` (date x staff matrix calling `get_daily_attendance_summary`, click-to-override popover for `present`, `half_day`, `paid_leave`, `holiday` multipliers, plus audited time-log edits).
-- [ ] `[Manual]` Run `npm run build` and commit (`feat: phase 3 attendance and schedules`).
+- [x] `[Antigravity]` Build `ClockCard` (one-tap Clock In / Clock Out via RPCs, live elapsed timer, prominent alert if an unclosed shift exists from a prior date).
+- [x] `[Antigravity]` Build personal `AttendanceHistory` (own logs + daily credits) and personal view of `ShiftsPage`.
+- [x] `[Antigravity]` Build Admin `ShiftsPage` (weekly schedule grid with shift start/end and role tags).
+- [x] `[Antigravity]` Build Admin `AttendanceOverridesGrid` (date x staff matrix calling `get_daily_attendance_summary`, click-to-override popover for `present`, `half_day`, `paid_leave`, `holiday` multipliers, plus audited time-log edits).
+- [x] `[Manual]` Run `npm run build` and commit (`feat: phase 3 attendance and schedules`).
 
 **Green Light Check**
-- [ ] Clocking in twice without clocking out is blocked with a clear error message.
-- [ ] Logging two separate short punches on the **same `work_date`** combines worked hours into **1** day credit (not 2 days).
-- [ ] Adding a `paid_leave` override (`day_credit = 1.00`) on a date with zero clock-ins still shows up cleanly in the attendance grid.
-- [ ] As **Staff**, you can see your own schedule and attendance history, and zero rows from other staff.
+- [x] Clocking in twice without clocking out is blocked with a clear error message.
+- [x] Logging two separate short punches on the **same `work_date`** combines worked hours into **1** day credit (not 2 days).
+- [x] Adding a `paid_leave` override (`day_credit = 1.00`) on a date with zero clock-ins still shows up cleanly in the attendance grid.
+- [x] As **Staff**, you can see your own schedule and attendance history, and zero rows from other staff.
 
 ---
 

@@ -886,8 +886,11 @@ export type Database = {
       }
       tasks: {
         Row: {
+          archived_at: string | null
+          archived_by: string | null
           assignee_id: string | null
           completed_at: string | null
+          completed_by: string | null
           created_at: string
           created_by: string
           description: string | null
@@ -907,8 +910,11 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          archived_at?: string | null
+          archived_by?: string | null
           assignee_id?: string | null
           completed_at?: string | null
+          completed_by?: string | null
           created_at?: string
           created_by: string
           description?: string | null
@@ -927,8 +933,11 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          archived_at?: string | null
+          archived_by?: string | null
           assignee_id?: string | null
           completed_at?: string | null
+          completed_by?: string | null
           created_at?: string
           created_by?: string
           description?: string | null
@@ -948,8 +957,22 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "tasks_archived_by_fkey"
+            columns: ["archived_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "tasks_assignee_id_fkey"
             columns: ["assignee_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tasks_completed_by_fkey"
+            columns: ["completed_by"]
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
@@ -1068,6 +1091,10 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      archive_task: {
+        Args: { p_task_id: string }
+        Returns: undefined
+      }
       can_read_order: { Args: { p_order_id: string }; Returns: boolean }
       clear_attendance_override: {
         Args: {
@@ -1080,8 +1107,11 @@ export type Database = {
       claim_unassigned_task: {
         Args: { p_task_id: string }
         Returns: {
+          archived_at: string | null
+          archived_by: string | null
           assignee_id: string | null
           completed_at: string | null
+          completed_by: string | null
           created_at: string
           created_by: string
           description: string | null
@@ -1242,8 +1272,11 @@ export type Database = {
           p_task_id: string
         }
         Returns: {
+          archived_at: string | null
+          archived_by: string | null
           assignee_id: string | null
           completed_at: string | null
+          completed_by: string | null
           created_at: string
           created_by: string
           description: string | null

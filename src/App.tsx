@@ -15,9 +15,12 @@ import { ShiftsPage } from "@/features/attendance/ShiftsPage";
 import { AuthProvider } from "@/features/auth/AuthProvider";
 import { LoginPage } from "@/features/auth/LoginPage";
 import { PendingActivationPage } from "@/features/auth/PendingActivationPage";
+import { CompletedTasksLogPage } from "@/features/kanban/CompletedTasksLogPage";
+import { KanbanBoardPage } from "@/features/kanban/KanbanBoardPage";
 import { CatalogAdminPage } from "@/features/pos/CatalogAdminPage";
 import { PosPage } from "@/features/pos/PosPage";
 import { PromosAdminPage } from "@/features/pos/PromosAdminPage";
+import { StaffTodayPage } from "@/features/today/StaffTodayPage";
 
 export function App() {
   return (
@@ -58,6 +61,10 @@ export function App() {
                     <AttendancePage />
                   ) : route.path === "/shifts" ? (
                     <ShiftsPage />
+                  ) : route.path === "/kanban" ? (
+                    <KanbanBoardPage />
+                  ) : route.path === "/today" ? (
+                    <StaffTodayPage />
                   ) : (
                     <ModulePlaceholderPage route={route} />
                   );
@@ -74,6 +81,15 @@ export function App() {
                   />
                 );
               })}
+
+              <Route
+                path="/kanban/completed"
+                element={
+                  <RoleGuard allowedRoles={["admin", "staff"]}>
+                    <CompletedTasksLogPage />
+                  </RoleGuard>
+                }
+              />
             </Route>
           </Route>
 
