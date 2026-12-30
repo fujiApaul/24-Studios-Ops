@@ -55,6 +55,7 @@ export type Database = {
         Row: {
           day_credit: number
           id: string
+          is_active: boolean
           multiplier: number
           note: string | null
           status: string
@@ -67,6 +68,7 @@ export type Database = {
         Insert: {
           day_credit: number
           id?: string
+          is_active?: boolean
           multiplier?: number
           note?: string | null
           status: string
@@ -78,6 +80,7 @@ export type Database = {
         Update: {
           day_credit?: number
           id?: string
+          is_active?: boolean
           multiplier?: number
           note?: string | null
           status?: string
@@ -642,6 +645,7 @@ export type Database = {
           id: string
           is_active: boolean
           role: string
+          schedule_color: string | null
           updated_at: string
         }
         ComputedFields: never
@@ -653,6 +657,7 @@ export type Database = {
           id: string
           is_active?: boolean
           role?: string
+          schedule_color?: string | null
           updated_at?: string
         }
         Update: {
@@ -663,6 +668,7 @@ export type Database = {
           id?: string
           is_active?: boolean
           role?: string
+          schedule_color?: string | null
           updated_at?: string
         }
         Relationships: []
@@ -728,10 +734,12 @@ export type Database = {
           created_by: string
           end_time: string
           id: string
+          is_active: boolean
           notes: string | null
           role_label: string
           shift_date: string
           start_time: string
+          updated_at: string
           user_id: string
         }
         ComputedFields: never
@@ -740,10 +748,12 @@ export type Database = {
           created_by: string
           end_time: string
           id?: string
+          is_active?: boolean
           notes?: string | null
           role_label?: string
           shift_date: string
           start_time: string
+          updated_at?: string
           user_id: string
         }
         Update: {
@@ -751,10 +761,12 @@ export type Database = {
           created_by?: string
           end_time?: string
           id?: string
+          is_active?: boolean
           notes?: string | null
           role_label?: string
           shift_date?: string
           start_time?: string
+          updated_at?: string
           user_id?: string
         }
         Relationships: [
@@ -1028,7 +1040,43 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      admin_edit_time_log: {
+        Args: {
+          p_admin_note?: string
+          p_break_mins?: number
+          p_clock_in: string
+          p_clock_out: string | null
+          p_time_log_id: string
+        }
+        Returns: {
+          admin_note: string | null
+          break_mins: number
+          clock_in: string
+          clock_out: string | null
+          created_at: string
+          edited_at: string | null
+          edited_by: string | null
+          id: string
+          source: string
+          user_id: string
+          work_date: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "time_logs"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       can_read_order: { Args: { p_order_id: string }; Returns: boolean }
+      clear_attendance_override: {
+        Args: {
+          p_reason?: string
+          p_user_id: string
+          p_work_date: string
+        }
+        Returns: undefined
+      }
       claim_unassigned_task: {
         Args: { p_task_id: string }
         Returns: {
@@ -1181,6 +1229,7 @@ export type Database = {
           id: string
           is_active: boolean
           role: string
+          schedule_color: string | null
         }[]
       }
       is_active_user: { Args: Record<PropertyKey, never>; Returns: boolean }
@@ -1234,6 +1283,38 @@ export type Database = {
       update_backdrop_status: {
         Args: { p_backdrop_id: string; p_status: string }
         Returns: undefined
+      }
+      update_staff_schedule_color: {
+        Args: { p_color: string | null; p_user_id: string }
+        Returns: undefined
+      }
+      upsert_attendance_override: {
+        Args: {
+          p_day_credit: number
+          p_multiplier?: number
+          p_note?: string
+          p_status: string
+          p_user_id: string
+          p_work_date: string
+        }
+        Returns: {
+          day_credit: number
+          id: string
+          is_active: boolean
+          multiplier: number
+          note: string | null
+          status: string
+          updated_at: string
+          updated_by: string
+          user_id: string
+          work_date: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "attendance_overrides"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       void_order: {
         Args: { p_order_id: string; p_void_reason: string }

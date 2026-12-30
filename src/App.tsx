@@ -10,6 +10,8 @@ import {
 } from "@/components/layout/RouteGuards";
 import { Toaster } from "@/components/ui/sonner";
 import { APP_ROUTES } from "@/config/navigation";
+import { AttendancePage } from "@/features/attendance/AttendancePage";
+import { ShiftsPage } from "@/features/attendance/ShiftsPage";
 import { AuthProvider } from "@/features/auth/AuthProvider";
 import { LoginPage } from "@/features/auth/LoginPage";
 import { PendingActivationPage } from "@/features/auth/PendingActivationPage";
@@ -52,6 +54,10 @@ export function App() {
                     <CatalogAdminPage />
                   ) : route.path === "/promotions" ? (
                     <PromosAdminPage />
+                  ) : route.path === "/attendance" ? (
+                    <AttendancePage />
+                  ) : route.path === "/shifts" ? (
+                    <ShiftsPage />
                   ) : (
                     <ModulePlaceholderPage route={route} />
                   );

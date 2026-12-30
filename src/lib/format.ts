@@ -158,6 +158,243 @@ export function formatDateWindow(
   return `Until ${formatStudioDate(until ?? "")}`;
 }
 
+function parseYmdParts(ymd: string): [number, number, number] {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd.trim());
+  if (!match) {
+    const today = getStudioToday();
+    const fallback = /^(\d{4})-(\d{2})-(\d{2})$/.exec(today);
+    return [
+      Number(fallback?.[1] ?? 2026),
+      Number(fallback?.[2] ?? 1),
+      Number(fallback?.[3] ?? 1),
+    ];
+  }
+  return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+function formatUtcDateToYmd(date: Date): string {
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(date.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Adds a signed integer number of calendar days to a YYYY-MM-DD date string
+ * using pure UTC calendar math (never affected by browser local timezone).
+ */
+export function addDaysYmd(ymd: string, days: number): string {
+  const [y, m, d] = parseYmdParts(ymd);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return formatUtcDateToYmd(dt);
+}
+
+/**
+ * Returns the ISO weekday (1 = Monday ... 7 = Sunday) for a YYYY-MM-DD calendar date.
+ */
+export function getStudioIsoWeekday(ymd: string): number {
+  const [y, m, d] = parseYmdParts(ymd);
+  const utcDay = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  return utcDay === 0 ? 7 : utcDay;
+}
+
+/**
+ * Enumerates YYYY-MM-DD dates inclusively from startYmd to endYmd (capped at maxDays).
+ */
+export function enumerateDatesYmd(
+  startYmd: string,
+  endYmd: string,
+  maxDays: number = 62
+): string[] {
+  if (!startYmd || !endYmd || startYmd > endYmd) return [];
+  const dates: string[] = [];
+  let cursor = startYmd;
+  while (cursor <= endYmd && dates.length < maxDays) {
+    dates.push(cursor);
+    cursor = addDaysYmd(cursor, 1);
+  }
+  return dates;
+}
+
+/**
+ * Returns the Monday–Sunday week range containing anchorYmd.
+ */
+export function getStudioWeekRange(anchorYmd: string): {
+  start: string;
+  end: string;
+  dates: string[];
+} {
+  const isoDay = getStudioIsoWeekday(anchorYmd);
+  const start = addDaysYmd(anchorYmd, -(isoDay - 1));
+  const end = addDaysYmd(start, 6);
+  return {
+    start,
+    end,
+    dates: enumerateDatesYmd(start, end, 7),
+  };
+}
+
+/**
+ * Returns the semi-monthly cutoff pay period containing anchorYmd (1st–15th or 16th–End).
+ */
+export function getStudioPayPeriodRange(anchorYmd: string): {
+  start: string;
+  end: string;
+  label: string;
+} {
+  const [y, m, d] = parseYmdParts(anchorYmd);
+  const mm = String(m).padStart(2, "0");
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const monthLabel = new Intl.DateTimeFormat("en-PH", {
+    timeZone: "UTC",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(Date.UTC(y, m - 1, 1)));
+
+  if (d <= 15) {
+    return {
+      start: `${y}-${mm}-01`,
+      end: `${y}-${mm}-15`,
+      label: `1st–15th ${monthLabel}`,
+    };
+  }
+  return {
+    start: `${y}-${mm}-16`,
+    end: `${y}-${mm}-${String(lastDay).padStart(2, "0")}`,
+    label: `16th–${lastDay} ${monthLabel}`,
+  };
+}
+
+/**
+ * Returns the full calendar month range containing anchorYmd.
+ */
+export function getStudioMonthRange(anchorYmd: string): {
+  start: string;
+  end: string;
+} {
+  const [y, m] = parseYmdParts(anchorYmd);
+  const mm = String(m).padStart(2, "0");
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return {
+    start: `${y}-${mm}-01`,
+    end: `${y}-${mm}-${String(lastDay).padStart(2, "0")}`,
+  };
+}
+
+/**
+ * Formats an ISO timestamp as a Manila wall-clock time (e.g. "9:05 AM").
+ */
+export function formatStudioTime(
+  iso: string,
+  tz: string = STUDIO_TIMEZONE
+): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return new Intl.DateTimeFormat("en-PH", {
+    timeZone: tz,
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(date);
+}
+
+/**
+ * Formats a YYYY-MM-DD calendar date into compact weekday & date labels in Asia/Manila.
+ */
+export function formatStudioShortDay(
+  ymd: string,
+  tz: string = STUDIO_TIMEZONE
+): { weekday: string; monthDay: string; shortDate: string } {
+  const date = parseStudioDateInput(ymd);
+  if (Number.isNaN(date.getTime())) {
+    return { weekday: "", monthDay: ymd, shortDate: ymd };
+  }
+  const weekday = new Intl.DateTimeFormat("en-PH", {
+    timeZone: tz,
+    weekday: "short",
+  }).format(date);
+  const monthDay = new Intl.DateTimeFormat("en-PH", {
+    timeZone: tz,
+    month: "short",
+    day: "numeric",
+  }).format(date);
+  return {
+    weekday,
+    monthDay,
+    shortDate: `${weekday}, ${monthDay}`,
+  };
+}
+
+/**
+ * Formats a Postgres TIME string ("09:00:00" or "09:00") into 12-hour format ("9:00 AM").
+ */
+export function formatSqlTime(timeStr: string): string {
+  const match = /^(\d{1,2}):(\d{2})/.exec(timeStr.trim());
+  if (!match) return timeStr;
+  const hour24 = Number(match[1]);
+  const mins = match[2];
+  if (!Number.isFinite(hour24) || hour24 < 0 || hour24 > 23) return timeStr;
+  const suffix = hour24 >= 12 ? "PM" : "AM";
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  return `${hour12}:${mins} ${suffix}`;
+}
+
+/**
+ * Normalizes a Postgres TIME string ("09:00:00") to HTML input[type="time"] value ("09:00").
+ */
+export function normalizeTimeToInput(timeStr: string): string {
+  const match = /^(\d{1,2}):(\d{2})/.exec(timeStr.trim());
+  if (!match) return "";
+  return `${match[1].padStart(2, "0")}:${match[2]}`;
+}
+
+/**
+ * Computes shift duration in decimal hours purely from "HH:MM(:SS)" strings.
+ */
+export function computeShiftDurationHours(
+  startTime: string,
+  endTime: string
+): number {
+  const startMatch = /^(\d{1,2}):(\d{2})/.exec(startTime.trim());
+  const endMatch = /^(\d{1,2}):(\d{2})/.exec(endTime.trim());
+  if (!startMatch || !endMatch) return 0;
+  const startMins = Number(startMatch[1]) * 60 + Number(startMatch[2]);
+  const endMins = Number(endMatch[1]) * 60 + Number(endMatch[2]);
+  if (endMins <= startMins) return 0;
+  return Math.round(((endMins - startMins) / 60) * 100) / 100;
+}
+
+/**
+ * Formats elapsed duration in seconds as "HH:MM:SS" (clamped >= 0).
+ */
+export function formatElapsedTimer(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(Number.isFinite(totalSeconds) ? totalSeconds : 0));
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  const seconds = safe % 60;
+  return [
+    String(hours).padStart(2, "0"),
+    String(minutes).padStart(2, "0"),
+    String(seconds).padStart(2, "0"),
+  ].join(":");
+}
+
+/**
+ * Formats a day credit numeric value with 2 decimals (e.g. "1.00", "0.50", "1.30").
+ */
+export function formatDayCredit(value: number): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  return safe.toFixed(2);
+}
+
+/**
+ * Formats worked or planned hours concisely (e.g. "6.50h").
+ */
+export function formatHours(value: number): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  return `${safe.toFixed(2)}h`;
+}
+
 function escapeCsvCell(
   value: string | number | boolean | null | undefined
 ): string {

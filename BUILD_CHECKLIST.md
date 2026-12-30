@@ -85,25 +85,25 @@ Use this file to track progress from zero to launch. Work **one phase at a time*
 **Goal:** A snappy front-desk checkout that matches 24 Studios' real menu, backdrops, ₱300 deposits, and promos.
 
 ### Build Tasks (Open Fresh Antigravity Chat #2 — Attach `@docs/mockups/pos.png`)
-- [ ] `[Antigravity]` Build Admin `CatalogAdminPage` (manage Packages by category, Add-ons by category, Solid & Themed Backdrops, and seasonal date windows).
-- [ ] `[Antigravity]` Build Admin `PromosAdminPage` (per-head %, order %, fixed ₱, freebie vouchers, redemption caps, ID/paid-booking flags).
-- [ ] `[Antigravity]` Build `PosPage` (2-column tablet layout):
+- [x] `[Antigravity]` Build Admin `CatalogAdminPage` (manage Packages by category, Add-ons by category, Solid & Themed Backdrops, and seasonal date windows).
+- [x] `[Antigravity]` Build Admin `PromosAdminPage` (per-head %, order %, fixed ₱, freebie vouchers, redemption caps, ID/paid-booking flags).
+- [x] `[Antigravity]` Build `PosPage` (2-column tablet layout):
   - Package tabs (`Solo to Duo`, `Group`, `Birthday`, `Seasonal` when active)
   - Add-on tabs (`Photo Session`, `Pax`, `Extra Prints`, `Others`) with `>= 44px` `+/-` steppers
   - Multi-select Backdrop swatches (`low` badge, `out` disabled, inline *"+ Add Additional Backdrop Color (₱100)"* prompt when exceeding package limit)
   - Walk-in vs. Confirmed Booking (`session_at` picker + one-tap `₱300 Reservation Fee` preset)
   - Promos panel powered by `get_active_promotions()` (per-head ID check, live freebie remaining count, `voucher_notes`, Admin-only manual discount)
   - Offline banner that disables Submit when disconnected
-- [ ] `[Antigravity]` Build `OpenDepositsTab` (settle remaining balance via `record_order_payment`) and `OrdersHistoryTab` (Admin `void_order` with required reason).
+- [x] `[Antigravity]` Build `OpenDepositsTab` (settle remaining balance via `record_order_payment`) and `OrdersHistoryTab` (Admin `void_order` with required reason).
 - [ ] `[Manual]` Run `npm run build` and commit (`feat: phase 2 pos and promos`).
 
 **Green Light Check**
-- [ ] Selecting 2 backdrops on *Quick Snap* prompts to add `Additional Backdrop Color (₱100)`; *Out of Stock* backdrops cannot be selected.
-- [ ] *Quick Snap* (`allow_promotions = false`) is exempt from all discounts, promo codes, and freebie vouchers (auto-detached if selected, disabled in Promotions panel, rejected by `create_pos_order`), while Admin Manual Discount remains available.
-- [ ] Applying the 10% Student ID per-head promo (`STU10`) on an eligible 2-pax package (e.g., *Classic Duo*) with 1 eligible head deducts exactly 5% of the package price (and blocks submission if `Valid ID Verified` is unchecked).
-- [ ] Booking *Classic Duo* (eligible Solo/Duo) with a ₱300 GCash deposit attaches `FREE Coin Purse` (`29/30 left`), then settling the remaining balance in Cash marks the order `Paid` and records two separate rows in `order_payments`.
-- [ ] Voiding that order as Admin requires a reason and bumps `FREE Coin Purse` back to `30/30 left`.
-- [ ] As **Staff**, the `Manual Discount` input is hidden and rejected by the RPC if forced.
+- [x] Selecting 2 backdrops on *Quick Snap* prompts to add `Additional Backdrop Color (₱100)`; *Out of Stock* backdrops cannot be selected.
+- [x] *Quick Snap* (`allow_promotions = false`) is exempt from all discounts, promo codes, and freebie vouchers (auto-detached if selected, disabled in Promotions panel, rejected by `create_pos_order`), while Admin Manual Discount remains available.
+- [x] Applying the 10% Student ID per-head promo (`STU10`) on an eligible 2-pax package (e.g., *Classic Duo*) with 1 eligible head deducts exactly 5% of the package price (and blocks submission if `Valid ID Verified` is unchecked).
+- [x] Booking *Classic Duo* (eligible Solo/Duo) with a ₱300 GCash deposit attaches `FREE Coin Purse` (`29/30 left`), then settling the remaining balance in Cash marks the order `Paid` and records two separate rows in `order_payments`.
+- [x] Voiding that order as Admin requires a reason and bumps `FREE Coin Purse` back to `30/30 left`.
+- [x] As **Staff**, the `Manual Discount` input is hidden and rejected by the RPC if forced.
 
 ---
 
