@@ -30,6 +30,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { ConfirmActionDialog } from "@/components/ConfirmActionDialog";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -129,9 +130,11 @@ function DroppableCell({ id, children, className }: DroppableCellProps) {
 }
 
 export function KanbanBoardPage() {
-  const { user, isAdmin } = useAuth();
+  const { user, profile, isAdmin } = useAuth();
   const isOnline = useOnlineStatus();
   const currentUserId = user?.id ?? null;
+  const currentUserDisplayName =
+    profile?.full_name?.trim() || user?.email || "you";
 
   const {
     studioToday,
@@ -168,6 +171,15 @@ export function KanbanBoardPage() {
   const [spawning, setSpawning] = useState(false);
   const [busyTaskIds, setBusyTaskIds] = useState<Set<string>>(new Set());
   const [activeDragTaskId, setActiveDragTaskId] = useState<string | null>(null);
+  const [pendingClaim, setPendingClaim] = useState<{
+    task: EnrichedTask;
+    targetStatus?: ActiveTaskStatus;
+    closeDialogOnConfirm?: boolean;
+  } | null>(null);
+  const [pendingCompleteShoot, setPendingCompleteShoot] = useState<{
+    task: EnrichedTask;
+    closeDialogOnConfirm?: boolean;
+  } | null>(null);
 
   const spawnLockRef = useRef(false);
   const taskLockRef = useRef<Set<string>>(new Set());
@@ -339,19 +351,45 @@ export function KanbanBoardPage() {
     }
   };
 
-  const handleClaimTask = async (task: EnrichedTask) => {
-    if (taskLockRef.current.has(task.id) || !currentUserId) return;
+  const requestClaimTask = async (
+    task: EnrichedTask,
+    closeDialogOnConfirm = false
+  ) => {
+    if (!currentUserId) return;
     if (!isOnline) {
       toast.error("You are offline. Reconnect before claiming tasks.");
       return;
+    }
+    setPendingClaim({ task, closeDialogOnConfirm });
+  };
+
+  const executeConfirmClaim = async () => {
+    if (!pendingClaim || !currentUserId) return;
+    const { task, targetStatus, closeDialogOnConfirm } = pendingClaim;
+    if (taskLockRef.current.has(task.id)) return;
+    if (!isOnline) {
+      throw new Error("You are offline. Reconnect before claiming tasks.");
     }
 
     taskLockRef.current.add(task.id);
     markTaskBusy(task.id, true);
 
+    const statusChanged =
+      targetStatus !== undefined && targetStatus !== task.status;
+
     setActiveRawTasks((prev) =>
       prev.map((row) =>
-        row.id === task.id ? { ...row, assignee_id: currentUserId } : row
+        row.id === task.id
+          ? {
+              ...row,
+              assignee_id: currentUserId,
+              status: statusChanged ? targetStatus : row.status,
+              shoot_stage:
+                statusChanged && row.task_type === "shoot"
+                  ? getSyncedStageForColumn(targetStatus, row.shoot_stage)
+                  : row.shoot_stage,
+            }
+          : row
       )
     );
 
@@ -364,33 +402,75 @@ export function KanbanBoardPage() {
       if (rpcError) {
         setActiveRawTasks((prev) =>
           prev.map((row) =>
-            row.id === task.id ? { ...row, assignee_id: task.assignee_id } : row
+            row.id === task.id
+              ? {
+                  ...row,
+                  assignee_id: task.assignee_id,
+                  status: task.status,
+                  shoot_stage: task.shoot_stage,
+                }
+              : row
           )
         );
-        toast.error(formatKanbanError(rpcError));
         await refresh({ silent: true });
-        return;
+        throw new Error(formatKanbanError(rpcError));
       }
 
-      if (data) {
-        setActiveRawTasks((prev) =>
-          prev.map((row) => (row.id === task.id ? { ...row, ...data } : row))
-        );
+      if (statusChanged && targetStatus) {
+        const { error: moveErr } = await supabase.rpc("move_task_status", {
+          p_task_id: task.id,
+          p_status: targetStatus,
+        });
+        if (moveErr) {
+          await refresh({ silent: true });
+          throw new Error(formatKanbanError(moveErr));
+        }
+        toast.success("Task claimed and moved.");
+        await refresh({ silent: true });
+      } else {
+        if (data) {
+          setActiveRawTasks((prev) =>
+            prev.map((row) => (row.id === task.id ? { ...row, ...data } : row))
+          );
+        }
+        toast.success("Task claimed and assigned to you.");
       }
-      toast.success("Task claimed and assigned to you.");
+
+      if (closeDialogOnConfirm) {
+        setTaskDialogOpen(false);
+      }
     } finally {
       taskLockRef.current.delete(task.id);
       markTaskBusy(task.id, false);
     }
   };
 
-  const handleMoveStatus = async (
+  const requestMoveStatus = async (
     task: EnrichedTask,
-    targetStatus: TaskStatus
+    targetStatus: TaskStatus,
+    closeDialogOnConfirm = false
+  ) => {
+    if (task.task_type === "shoot" && targetStatus === "done") {
+      if (!isOnline) {
+        toast.error("You are offline. Reconnect before completing shoots.");
+        return;
+      }
+      setPendingCompleteShoot({ task, closeDialogOnConfirm });
+      return;
+    }
+    await executeMoveStatus(task, targetStatus);
+  };
+
+  const executeMoveStatus = async (
+    task: EnrichedTask,
+    targetStatus: TaskStatus,
+    throwOnError = false
   ) => {
     if (taskLockRef.current.has(task.id)) return;
     if (!isOnline) {
-      toast.error("You are offline. Reconnect before moving tasks.");
+      const msg = "You are offline. Reconnect before moving tasks.";
+      if (throwOnError) throw new Error(msg);
+      toast.error(msg);
       return;
     }
 
@@ -434,8 +514,10 @@ export function KanbanBoardPage() {
       });
 
       if (rpcError) {
-        toast.error(formatKanbanError(rpcError));
         await refresh({ silent: true });
+        const msg = formatKanbanError(rpcError);
+        if (throwOnError) throw new Error(msg);
+        toast.error(msg);
         return;
       }
 
@@ -458,6 +540,15 @@ export function KanbanBoardPage() {
     } finally {
       taskLockRef.current.delete(task.id);
       markTaskBusy(task.id, false);
+    }
+  };
+
+  const executeConfirmCompleteShoot = async () => {
+    if (!pendingCompleteShoot) return;
+    const { task, closeDialogOnConfirm } = pendingCompleteShoot;
+    await executeMoveStatus(task, "done", true);
+    if (closeDialogOnConfirm) {
+      setTaskDialogOpen(false);
     }
   };
 
@@ -543,8 +634,20 @@ export function KanbanBoardPage() {
 
     const taskId = String(event.active.id);
     const task = activeTasks.find((t) => t.id === taskId);
-    const drop = parseDropTargetId(String(event.over.id));
-    if (!task || !drop) return;
+    const overId = String(event.over.id);
+    if (!task) return;
+
+    if (overId === "col:done" || overId.endsWith(":done")) {
+      if (task.task_type === "shoot") {
+        setPendingCompleteShoot({ task });
+      } else {
+        await executeMoveStatus(task, "done");
+      }
+      return;
+    }
+
+    const drop = parseDropTargetId(overId);
+    if (!drop) return;
 
     const targetStatus = drop.status;
     const statusChanged = targetStatus !== task.status;
@@ -561,55 +664,10 @@ export function KanbanBoardPage() {
           toast.error("You can only claim unassigned tasks for yourself.");
           return;
         }
-        taskLockRef.current.add(task.id);
-        markTaskBusy(task.id, true);
-        setActiveRawTasks((prev) =>
-          prev.map((row) =>
-            row.id === task.id
-              ? {
-                  ...row,
-                  assignee_id: currentUserId,
-                  status: targetStatus,
-                  shoot_stage:
-                    row.task_type === "shoot"
-                      ? getSyncedStageForColumn(targetStatus, row.shoot_stage)
-                      : null,
-                }
-              : row
-          )
-        );
-
-        try {
-          const { error: claimErr } = await supabase.rpc(
-            "claim_unassigned_task",
-            { p_task_id: task.id }
-          );
-          if (claimErr) {
-            toast.error(formatKanbanError(claimErr));
-            await refresh({ silent: true });
-            return;
-          }
-
-          if (statusChanged) {
-            const { error: moveErr } = await supabase.rpc("move_task_status", {
-              p_task_id: task.id,
-              p_status: targetStatus,
-            });
-            if (moveErr) {
-              toast.error(formatKanbanError(moveErr));
-              await refresh({ silent: true });
-              return;
-            }
-          }
-
-          toast.success(
-            statusChanged ? "Task claimed and moved." : "Task claimed."
-          );
-          await refresh({ silent: true });
-        } finally {
-          taskLockRef.current.delete(task.id);
-          markTaskBusy(task.id, false);
-        }
+        setPendingClaim({
+          task,
+          targetStatus: statusChanged ? targetStatus : undefined,
+        });
         return;
       }
 
@@ -623,7 +681,7 @@ export function KanbanBoardPage() {
         return;
       }
 
-      await handleMoveStatus(task, targetStatus);
+      await requestMoveStatus(task, targetStatus);
       return;
     }
 
@@ -1056,8 +1114,8 @@ export function KanbanBoardPage() {
                                   draggable
                                   hideTodayPill={scheduleFilter === "today_overdue"}
                                   onSelect={openTaskDetails}
-                                  onClaim={(t) => void handleClaimTask(t)}
-                                  onMoveStatus={(t, st) => void handleMoveStatus(t, st)}
+                                  onClaim={(t) => void requestClaimTask(t)}
+                                  onMoveStatus={(t, st) => void requestMoveStatus(t, st)}
                                   onAdvanceShootStage={(t, sg) =>
                                     void handleAdvanceShootStage(t, sg)
                                   }
@@ -1229,9 +1287,9 @@ export function KanbanBoardPage() {
                                       draggable
                                       hideTodayPill={scheduleFilter === "today_overdue"}
                                       onSelect={openTaskDetails}
-                                      onClaim={(t) => void handleClaimTask(t)}
+                                      onClaim={(t) => void requestClaimTask(t)}
                                       onMoveStatus={(t, st) =>
-                                        void handleMoveStatus(t, st)
+                                        void requestMoveStatus(t, st)
                                       }
                                       onAdvanceShootStage={(t, sg) =>
                                         void handleAdvanceShootStage(t, sg)
@@ -1292,9 +1350,95 @@ export function KanbanBoardPage() {
         nowMs={nowMs}
         defaultAssigneeId={newTaskDefaultAssignee}
         onSaved={() => refresh({ silent: true })}
-        onClaim={handleClaimTask}
-        onMoveStatus={handleMoveStatus}
+        onClaim={(t) => requestClaimTask(t, true)}
+        onMoveStatus={(t, st) => requestMoveStatus(t, st, true)}
         onAdvanceShootStage={handleAdvanceShootStage}
+      />
+
+      <ConfirmActionDialog
+        open={pendingClaim !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingClaim(null);
+        }}
+        title="Claim Task"
+        confirmLabel="Claim Task"
+        tone="primary"
+        onConfirm={executeConfirmClaim}
+        description={
+          pendingClaim ? (
+            <>
+              <div className="rounded-md border border-[#E5E5E3] bg-[#F8F8F7] px-3 py-2 text-xs text-foreground">
+                {pendingClaim.task.task_type === "shoot" &&
+                pendingClaim.task.shootMeta ? (
+                  <>
+                    <p className="font-mono font-semibold tabular-nums">
+                      {pendingClaim.task.shootMeta.orderNo} —{" "}
+                      <span className="font-sans">
+                        {pendingClaim.task.shootMeta.customerName}
+                      </span>
+                    </p>
+                    {pendingClaim.task.shootMeta.packageName && (
+                      <p className="mt-0.5 text-muted-foreground">
+                        {pendingClaim.task.shootMeta.packageName}
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <p className="font-semibold">{pendingClaim.task.title}</p>
+                )}
+              </div>
+              <p>
+                Assign this task to you (
+                <span className="font-semibold text-foreground">
+                  {currentUserDisplayName}
+                </span>
+                )?
+              </p>
+            </>
+          ) : null
+        }
+      />
+
+      <ConfirmActionDialog
+        open={pendingCompleteShoot !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingCompleteShoot(null);
+        }}
+        title="Complete Shoot Task"
+        confirmLabel="Mark Shoot Done"
+        tone="primary"
+        onConfirm={executeConfirmCompleteShoot}
+        description={
+          pendingCompleteShoot ? (
+            <>
+              <div className="rounded-md border border-[#E5E5E3] bg-[#F8F8F7] px-3 py-2 text-xs text-foreground">
+                {pendingCompleteShoot.task.shootMeta ? (
+                  <>
+                    <p className="font-semibold">
+                      <span className="font-mono tabular-nums">
+                        {pendingCompleteShoot.task.shootMeta.orderNo}
+                      </span>{" "}
+                      — {pendingCompleteShoot.task.shootMeta.customerName}
+                    </p>
+                    {pendingCompleteShoot.task.shootMeta.packageName && (
+                      <p className="mt-0.5 text-muted-foreground">
+                        {pendingCompleteShoot.task.shootMeta.packageName}
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <p className="font-semibold">
+                    {pendingCompleteShoot.task.title}
+                  </p>
+                )}
+              </div>
+              <p>
+                Marking this shoot Done moves it to Completed Tasks and locks in
+                its delivery SLA turnaround time.
+              </p>
+            </>
+          ) : null
+        }
       />
     </div>
   );

@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Loader2, Trash2, WifiOff } from "lucide-react";
 import { toast } from "sonner";
+import { ConfirmActionDialog } from "@/components/ConfirmActionDialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -28,6 +29,8 @@ import {
 import {
   computeShiftDurationHours,
   formatHours,
+  formatSqlTime,
+  formatStudioDate,
   normalizeTimeToInput,
 } from "@/lib/format";
 import { useOnlineStatus } from "@/lib/offline";
@@ -101,12 +104,14 @@ function ShiftFormBody({
   const [saving, setSaving] = useState(false);
 
   const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
-  const [removing, setRemoving] = useState(false);
 
   const submitLockRef = useRef(false);
-  const removeLockRef = useRef(false);
 
   const durationHours = computeShiftDurationHours(startTime, endTime);
+  const editingStaffName = editingShift
+    ? (staffOptions.find((s) => s.id === editingShift.user_id)?.fullName ??
+      "Staff Member")
+    : "";
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -196,35 +201,23 @@ function ShiftFormBody({
   };
 
   const handleSoftRemove = async () => {
-    if (!editingShift || removeLockRef.current) return;
+    if (!editingShift) return;
     if (!isOnline) {
-      toast.error("You are offline. Reconnect before cancelling shifts.");
-      return;
+      throw new Error("You are offline. Reconnect before cancelling shifts.");
     }
 
-    removeLockRef.current = true;
-    setRemoving(true);
+    const { error: updateError } = await supabase
+      .from("shifts")
+      .update({ is_active: false })
+      .eq("id", editingShift.id);
 
-    try {
-      const { error: updateError } = await supabase
-        .from("shifts")
-        .update({ is_active: false })
-        .eq("id", editingShift.id);
-
-      if (updateError) {
-        toast.error(formatAttendanceRpcError(updateError));
-        return;
-      }
-
-      toast.success("Shift removed from schedule.");
-      await onSaved();
-      onClose();
-    } catch {
-      toast.error("Failed to remove shift. Please try again.");
-    } finally {
-      removeLockRef.current = false;
-      setRemoving(false);
+    if (updateError) {
+      throw new Error(formatAttendanceRpcError(updateError));
     }
+
+    toast.success("Shift removed from schedule.");
+    await onSaved();
+    onClose();
   };
 
   return (
@@ -267,7 +260,7 @@ function ShiftFormBody({
             type="date"
             value={shiftDate}
             onChange={(e) => setShiftDate(e.target.value)}
-            disabled={saving || removing}
+            disabled={saving}
             className="h-10 rounded-md border-[#E5E5E3] bg-card tabular-nums"
           />
         </div>
@@ -283,7 +276,7 @@ function ShiftFormBody({
             type="time"
             value={startTime}
             onChange={(e) => setStartTime(e.target.value)}
-            disabled={saving || removing}
+            disabled={saving}
             className="h-10 rounded-md border-[#E5E5E3] bg-card tabular-nums"
           />
         </div>
@@ -296,7 +289,7 @@ function ShiftFormBody({
             type="time"
             value={endTime}
             onChange={(e) => setEndTime(e.target.value)}
-            disabled={saving || removing}
+            disabled={saving}
             className="h-10 rounded-md border-[#E5E5E3] bg-card tabular-nums"
           />
         </div>
@@ -322,7 +315,7 @@ function ShiftFormBody({
           id="shift-role"
           value={roleLabel}
           onChange={(e) => setRoleLabel(e.target.value)}
-          disabled={saving || removing}
+          disabled={saving}
           placeholder="e.g., Front Desk"
           className="h-10 rounded-md border-[#E5E5E3] bg-card"
         />
@@ -357,7 +350,7 @@ function ShiftFormBody({
           rows={2}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          disabled={saving || removing}
+          disabled={saving}
           placeholder="e.g., Open studio at 8:45 AM, prep Velvet backdrop."
           className="rounded-md border-[#E5E5E3] bg-card text-sm"
         />
@@ -365,46 +358,13 @@ function ShiftFormBody({
 
       {error && <p className="text-xs font-medium text-destructive">{error}</p>}
 
-      {isEditing && confirmRemoveOpen && (
-        <div className="space-y-2 rounded-md border border-status-danger-border bg-status-danger-subtle p-3">
-          <p className="text-xs font-semibold text-status-danger">
-            Cancel this shift assignment and hide it from the schedule?
-          </p>
-          <div className="flex items-center justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={removing}
-              onClick={() => setConfirmRemoveOpen(false)}
-              className="min-h-9 rounded-md border-[#E5E5E3] bg-card text-xs text-foreground hover:bg-secondary"
-            >
-              Keep Shift
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              disabled={removing || !isOnline}
-              onClick={() => void handleSoftRemove()}
-              className="min-h-9 rounded-md bg-destructive text-xs font-semibold text-white hover:bg-[#B91C1C]"
-            >
-              {removing ? (
-                <Loader2 className="size-3.5 animate-spin" strokeWidth={1.75} aria-hidden="true" />
-              ) : null}
-              {removing ? "Removing..." : "Confirm Remove"}
-            </Button>
-          </div>
-        </div>
-      )}
-
       <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          {isEditing && !confirmRemoveOpen && (
+          {isEditing && (
             <Button
               type="button"
               variant="outline"
-              disabled={saving || removing || !isOnline}
+              disabled={saving || !isOnline}
               onClick={() => setConfirmRemoveOpen(true)}
               className="min-h-11 w-full rounded-md border-status-danger-border bg-card text-xs font-semibold text-destructive hover:bg-status-danger-subtle sm:w-auto"
             >
@@ -418,7 +378,7 @@ function ShiftFormBody({
           <Button
             type="button"
             variant="outline"
-            disabled={saving || removing}
+            disabled={saving}
             onClick={onClose}
             className="min-h-11 rounded-md border-[#E5E5E3] bg-card text-foreground hover:bg-secondary"
           >
@@ -426,7 +386,7 @@ function ShiftFormBody({
           </Button>
           <Button
             type="submit"
-            disabled={saving || removing || !isOnline}
+            disabled={saving || !isOnline}
             className="min-h-11 rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground hover:bg-[#75171A]"
           >
             {saving ? (
@@ -436,6 +396,39 @@ function ShiftFormBody({
           </Button>
         </div>
       </DialogFooter>
+
+      <ConfirmActionDialog
+        open={isEditing && confirmRemoveOpen && editingShift !== null}
+        onOpenChange={setConfirmRemoveOpen}
+        title="Cancel Shift Assignment"
+        confirmLabel="Remove Shift"
+        cancelLabel="Keep Shift"
+        tone="destructive"
+        onConfirm={handleSoftRemove}
+        description={
+          editingShift ? (
+            <>
+              <div className="space-y-0.5 rounded-md border border-[#E5E5E3] bg-[#F8F8F7] px-3 py-2 text-xs text-foreground">
+                <p className="font-semibold">{editingStaffName}</p>
+                <p className="text-muted-foreground tabular-nums">
+                  {formatStudioDate(editingShift.shift_date)} ·{" "}
+                  {formatSqlTime(editingShift.start_time)} –{" "}
+                  {formatSqlTime(editingShift.end_time)}
+                </p>
+                {editingShift.role_label && (
+                  <p className="text-muted-foreground">
+                    {editingShift.role_label}
+                  </p>
+                )}
+              </div>
+              <p>
+                This cancels the shift assignment and hides it from the weekly
+                schedule.
+              </p>
+            </>
+          ) : null
+        }
+      />
     </form>
   );
 }

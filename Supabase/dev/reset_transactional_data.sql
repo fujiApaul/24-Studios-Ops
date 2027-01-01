@@ -39,10 +39,11 @@ DELETE FROM public.order_items;
 -- 3. Parent orders
 DELETE FROM public.orders;
 
--- 4. Payroll tables (child first)
+-- 4. Payroll tables (delete runs before adjustments/attendance so 0008's
+--    trg_guard_finalized_* triggers do not block wiping finalized periods)
 DELETE FROM public.payroll_run_items;
-DELETE FROM public.payroll_adjustments;
 DELETE FROM public.payroll_runs;
+DELETE FROM public.payroll_adjustments;
 
 -- 5. Attendance & scheduling tables
 DELETE FROM public.attendance_overrides;

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Pencil, Plus, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
+import { ConfirmActionDialog } from "@/components/ConfirmActionDialog";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -44,6 +45,7 @@ import {
   type PackageRow,
 } from "@/features/pos/types";
 import { formatDateWindow, formatPrice } from "@/lib/format";
+import { useOnlineStatus } from "@/lib/offline";
 import { supabase } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 
@@ -79,6 +81,7 @@ function BackdropStatusBadge({ status }: { status: string }) {
 }
 
 export function CatalogAdminPage() {
+  const isOnline = useOnlineStatus();
   const [packages, setPackages] = useState<PackageRow[]>([]);
   const [addons, setAddons] = useState<AddonRow[]>([]);
   const [backdrops, setBackdrops] = useState<BackdropRow[]>([]);
@@ -94,6 +97,12 @@ export function CatalogAdminPage() {
   const [showInactive, setShowInactive] = useState(false);
 
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
+  const toggleLockRef = useRef<Set<string>>(new Set());
+  const [pendingDeactivate, setPendingDeactivate] = useState<{
+    kind: "package" | "addon" | "backdrop";
+    id: string;
+    name: string;
+  } | null>(null);
 
   const [pkgDialogOpen, setPkgDialogOpen] = useState(false);
   const [editingPackage, setEditingPackage] = useState<PackageRow | null>(null);
@@ -157,79 +166,96 @@ export function CatalogAdminPage() {
     });
   };
 
-  const handleTogglePackageActive = async (pkg: PackageRow) => {
-    const nextValue = !pkg.is_active;
-    setBusy(pkg.id, true);
+  const executeSetActive = async (
+    kind: "package" | "addon" | "backdrop",
+    id: string,
+    name: string,
+    nextValue: boolean,
+    throwOnError = false
+  ) => {
+    if (toggleLockRef.current.has(id)) return;
+    if (!isOnline) {
+      const msg = "You are offline. Reconnect before updating the catalog.";
+      if (throwOnError) throw new Error(msg);
+      toast.error(msg);
+      return;
+    }
+
+    const tableName =
+      kind === "package"
+        ? "packages"
+        : kind === "addon"
+          ? "addons"
+          : "backdrops";
+    const entityLabel =
+      kind === "package"
+        ? "package"
+        : kind === "addon"
+          ? "add-on"
+          : "backdrop";
+
+    toggleLockRef.current.add(id);
+    setBusy(id, true);
     try {
       const { error: updateError } = await supabase
-        .from("packages")
+        .from(tableName)
         .update({ is_active: nextValue })
-        .eq("id", pkg.id);
+        .eq("id", id);
       if (updateError) {
-        toast.error(`Failed to update package: ${updateError.message}`);
+        const msg = `Failed to update ${entityLabel}: ${updateError.message}`;
+        if (throwOnError) throw new Error(msg);
+        toast.error(msg);
         return;
       }
-      setPackages((prev) =>
-        prev.map((item) =>
-          item.id === pkg.id ? { ...item, is_active: nextValue } : item
-        )
-      );
-      toast.success(
-        `${pkg.name} ${nextValue ? "activated" : "hidden from POS"}.`
-      );
+
+      if (kind === "package") {
+        setPackages((prev) =>
+          prev.map((item) =>
+            item.id === id ? { ...item, is_active: nextValue } : item
+          )
+        );
+      } else if (kind === "addon") {
+        setAddons((prev) =>
+          prev.map((item) =>
+            item.id === id ? { ...item, is_active: nextValue } : item
+          )
+        );
+      } else {
+        setBackdrops((prev) =>
+          prev.map((item) =>
+            item.id === id ? { ...item, is_active: nextValue } : item
+          )
+        );
+      }
+      toast.success(`${name} ${nextValue ? "activated" : "hidden from POS"}.`);
     } finally {
-      setBusy(pkg.id, false);
+      toggleLockRef.current.delete(id);
+      setBusy(id, false);
     }
+  };
+
+  const handleTogglePackageActive = async (pkg: PackageRow) => {
+    if (pkg.is_active) {
+      setPendingDeactivate({ kind: "package", id: pkg.id, name: pkg.name });
+      return;
+    }
+    await executeSetActive("package", pkg.id, pkg.name, true);
   };
 
   const handleToggleAddonActive = async (addon: AddonRow) => {
-    const nextValue = !addon.is_active;
-    setBusy(addon.id, true);
-    try {
-      const { error: updateError } = await supabase
-        .from("addons")
-        .update({ is_active: nextValue })
-        .eq("id", addon.id);
-      if (updateError) {
-        toast.error(`Failed to update add-on: ${updateError.message}`);
-        return;
-      }
-      setAddons((prev) =>
-        prev.map((item) =>
-          item.id === addon.id ? { ...item, is_active: nextValue } : item
-        )
-      );
-      toast.success(
-        `${addon.name} ${nextValue ? "activated" : "hidden from POS"}.`
-      );
-    } finally {
-      setBusy(addon.id, false);
+    if (addon.is_active) {
+      setPendingDeactivate({ kind: "addon", id: addon.id, name: addon.name });
+      return;
     }
+    await executeSetActive("addon", addon.id, addon.name, true);
   };
 
   const handleToggleBackdropActive = async (bd: BackdropRow) => {
-    const nextValue = !bd.is_active;
-    setBusy(bd.id, true);
-    try {
-      const { error: updateError } = await supabase
-        .from("backdrops")
-        .update({ is_active: nextValue })
-        .eq("id", bd.id);
-      if (updateError) {
-        toast.error(`Failed to update backdrop: ${updateError.message}`);
-        return;
-      }
-      setBackdrops((prev) =>
-        prev.map((item) =>
-          item.id === bd.id ? { ...item, is_active: nextValue } : item
-        )
-      );
-      toast.success(
-        `${bd.name} ${nextValue ? "activated" : "hidden from POS"}.`
-      );
-    } finally {
-      setBusy(bd.id, false);
+    if (bd.is_active) {
+      setPendingDeactivate({ kind: "backdrop", id: bd.id, name: bd.name });
+      return;
     }
+    await executeSetActive("backdrop", bd.id, bd.name, true);
   };
 
   const handleBackdropStatusChange = async (
@@ -1141,6 +1167,44 @@ export function CatalogAdminPage() {
         onOpenChange={setBackdropDialogOpen}
         editingBackdrop={editingBackdrop}
         onSaved={loadCatalog}
+      />
+
+      <ConfirmActionDialog
+        open={pendingDeactivate !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDeactivate(null);
+        }}
+        title={
+          pendingDeactivate?.kind === "package"
+            ? "Deactivate Package"
+            : pendingDeactivate?.kind === "addon"
+              ? "Deactivate Add-on"
+              : "Deactivate Backdrop"
+        }
+        confirmLabel="Deactivate"
+        tone="destructive"
+        onConfirm={async () => {
+          if (!pendingDeactivate) return;
+          await executeSetActive(
+            pendingDeactivate.kind,
+            pendingDeactivate.id,
+            pendingDeactivate.name,
+            false,
+            true
+          );
+        }}
+        description={
+          pendingDeactivate ? (
+            <p>
+              Hide{" "}
+              <span className="font-semibold text-foreground">
+                {pendingDeactivate.name}
+              </span>{" "}
+              from front-desk POS checkout immediately? Existing orders remain
+              intact and you can reactivate it anytime.
+            </p>
+          ) : null
+        }
       />
     </div>
   );

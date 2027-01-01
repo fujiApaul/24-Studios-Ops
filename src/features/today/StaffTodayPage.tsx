@@ -11,6 +11,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { toast } from "sonner";
+import { ConfirmActionDialog } from "@/components/ConfirmActionDialog";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -69,6 +70,14 @@ export function StaffTodayPage() {
   const [selectedTask, setSelectedTask] = useState<EnrichedTask | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [busyTaskIds, setBusyTaskIds] = useState<Set<string>>(new Set());
+  const [pendingClaim, setPendingClaim] = useState<{
+    task: EnrichedTask;
+    closeDialogOnConfirm?: boolean;
+  } | null>(null);
+  const [pendingCompleteShoot, setPendingCompleteShoot] = useState<{
+    task: EnrichedTask;
+    closeDialogOnConfirm?: boolean;
+  } | null>(null);
 
   const taskLockRef = useRef<Set<string>>(new Set());
 
@@ -144,11 +153,24 @@ export function StaffTodayPage() {
     });
   };
 
-  const handleClaim = async (task: EnrichedTask) => {
-    if (!currentUserId || taskLockRef.current.has(task.id)) return;
+  const requestClaim = async (
+    task: EnrichedTask,
+    closeDialogOnConfirm = false
+  ) => {
+    if (!currentUserId) return;
     if (!isOnline) {
       toast.error("You are offline. Reconnect before claiming tasks.");
       return;
+    }
+    setPendingClaim({ task, closeDialogOnConfirm });
+  };
+
+  const executeConfirmClaim = async () => {
+    if (!pendingClaim || !currentUserId) return;
+    const { task, closeDialogOnConfirm } = pendingClaim;
+    if (taskLockRef.current.has(task.id)) return;
+    if (!isOnline) {
+      throw new Error("You are offline. Reconnect before claiming tasks.");
     }
 
     taskLockRef.current.add(task.id);
@@ -170,9 +192,8 @@ export function StaffTodayPage() {
             row.id === task.id ? { ...row, assignee_id: null } : row
           )
         );
-        toast.error(formatKanbanError(error));
         await refreshTasks({ silent: true });
-        return;
+        throw new Error(formatKanbanError(error));
       }
 
       if (data) {
@@ -181,19 +202,41 @@ export function StaffTodayPage() {
         );
       }
       toast.success("Task claimed and added to My Tasks.");
+      if (closeDialogOnConfirm) {
+        setDetailOpen(false);
+      }
     } finally {
       taskLockRef.current.delete(task.id);
       markBusy(task.id, false);
     }
   };
 
-  const handleMoveStatus = async (
+  const requestMoveStatus = async (
     task: EnrichedTask,
-    targetStatus: TaskStatus
+    targetStatus: TaskStatus,
+    closeDialogOnConfirm = false
+  ) => {
+    if (task.task_type === "shoot" && targetStatus === "done") {
+      if (!isOnline) {
+        toast.error("You are offline. Reconnect before completing shoots.");
+        return;
+      }
+      setPendingCompleteShoot({ task, closeDialogOnConfirm });
+      return;
+    }
+    await executeMoveStatus(task, targetStatus);
+  };
+
+  const executeMoveStatus = async (
+    task: EnrichedTask,
+    targetStatus: TaskStatus,
+    throwOnError = false
   ) => {
     if (taskLockRef.current.has(task.id)) return;
     if (!isOnline) {
-      toast.error("You are offline. Reconnect before updating tasks.");
+      const msg = "You are offline. Reconnect before updating tasks.";
+      if (throwOnError) throw new Error(msg);
+      toast.error(msg);
       return;
     }
 
@@ -234,8 +277,10 @@ export function StaffTodayPage() {
       });
 
       if (error) {
-        toast.error(formatKanbanError(error));
         await refreshTasks({ silent: true });
+        const msg = formatKanbanError(error);
+        if (throwOnError) throw new Error(msg);
+        toast.error(msg);
         return;
       }
 
@@ -254,6 +299,15 @@ export function StaffTodayPage() {
     } finally {
       taskLockRef.current.delete(task.id);
       markBusy(task.id, false);
+    }
+  };
+
+  const executeConfirmCompleteShoot = async () => {
+    if (!pendingCompleteShoot) return;
+    const { task, closeDialogOnConfirm } = pendingCompleteShoot;
+    await executeMoveStatus(task, "done", true);
+    if (closeDialogOnConfirm) {
+      setDetailOpen(false);
     }
   };
 
@@ -502,7 +556,7 @@ export function StaffTodayPage() {
                   setSelectedTask(t);
                   setDetailOpen(true);
                 }}
-                onMoveStatus={(t, st) => void handleMoveStatus(t, st)}
+                onMoveStatus={(t, st) => void requestMoveStatus(t, st)}
                 onAdvanceShootStage={(t, sg) => void handleAdvanceShootStage(t, sg)}
               />
             ))}
@@ -563,7 +617,7 @@ export function StaffTodayPage() {
                     setSelectedTask(t);
                     setDetailOpen(true);
                   }}
-                  onClaim={(t) => void handleClaim(t)}
+                  onClaim={(t) => void requestClaim(t)}
                 />
               ))}
             </div>
@@ -580,9 +634,95 @@ export function StaffTodayPage() {
         isOnline={isOnline}
         nowMs={nowMs}
         onSaved={() => refreshTasks({ silent: true })}
-        onClaim={handleClaim}
-        onMoveStatus={handleMoveStatus}
+        onClaim={(t) => requestClaim(t, true)}
+        onMoveStatus={(t, st) => requestMoveStatus(t, st, true)}
         onAdvanceShootStage={handleAdvanceShootStage}
+      />
+
+      <ConfirmActionDialog
+        open={pendingClaim !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingClaim(null);
+        }}
+        title="Claim Task"
+        confirmLabel="Claim Task"
+        tone="primary"
+        onConfirm={executeConfirmClaim}
+        description={
+          pendingClaim ? (
+            <>
+              <div className="rounded-md border border-[#E5E5E3] bg-[#F8F8F7] px-3 py-2 text-xs text-foreground">
+                {pendingClaim.task.task_type === "shoot" &&
+                pendingClaim.task.shootMeta ? (
+                  <>
+                    <p className="font-mono font-semibold tabular-nums">
+                      {pendingClaim.task.shootMeta.orderNo} —{" "}
+                      <span className="font-sans">
+                        {pendingClaim.task.shootMeta.customerName}
+                      </span>
+                    </p>
+                    {pendingClaim.task.shootMeta.packageName && (
+                      <p className="mt-0.5 text-muted-foreground">
+                        {pendingClaim.task.shootMeta.packageName}
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <p className="font-semibold">{pendingClaim.task.title}</p>
+                )}
+              </div>
+              <p>
+                Assign this task to you (
+                <span className="font-semibold text-foreground">
+                  {displayName}
+                </span>
+                )?
+              </p>
+            </>
+          ) : null
+        }
+      />
+
+      <ConfirmActionDialog
+        open={pendingCompleteShoot !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingCompleteShoot(null);
+        }}
+        title="Complete Shoot Task"
+        confirmLabel="Mark Shoot Done"
+        tone="primary"
+        onConfirm={executeConfirmCompleteShoot}
+        description={
+          pendingCompleteShoot ? (
+            <>
+              <div className="rounded-md border border-[#E5E5E3] bg-[#F8F8F7] px-3 py-2 text-xs text-foreground">
+                {pendingCompleteShoot.task.shootMeta ? (
+                  <>
+                    <p className="font-semibold">
+                      <span className="font-mono tabular-nums">
+                        {pendingCompleteShoot.task.shootMeta.orderNo}
+                      </span>{" "}
+                      — {pendingCompleteShoot.task.shootMeta.customerName}
+                    </p>
+                    {pendingCompleteShoot.task.shootMeta.packageName && (
+                      <p className="mt-0.5 text-muted-foreground">
+                        {pendingCompleteShoot.task.shootMeta.packageName}
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <p className="font-semibold">
+                    {pendingCompleteShoot.task.title}
+                  </p>
+                )}
+              </div>
+              <p>
+                Marking this shoot Done moves it to Completed Tasks and locks in
+                its delivery SLA turnaround time.
+              </p>
+            </>
+          ) : null
+        }
       />
     </div>
   );

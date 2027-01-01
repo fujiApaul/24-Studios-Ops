@@ -282,6 +282,74 @@ export function getStudioMonthRange(anchorYmd: string): {
 }
 
 /**
+ * Returns either the 1st–15th or 16th–End cutoff range in the anchor month.
+ */
+export function getStudioMonthCutoffRange(
+  anchorYmd: string,
+  half: "first" | "second"
+): {
+  start: string;
+  end: string;
+  label: string;
+} {
+  const [y, m] = parseYmdParts(anchorYmd);
+  const mm = String(m).padStart(2, "0");
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const monthLabel = new Intl.DateTimeFormat("en-PH", {
+    timeZone: "UTC",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(Date.UTC(y, m - 1, 1)));
+
+  if (half === "first") {
+    return {
+      start: `${y}-${mm}-01`,
+      end: `${y}-${mm}-15`,
+      label: `1st–15th ${monthLabel}`,
+    };
+  }
+  return {
+    start: `${y}-${mm}-16`,
+    end: `${y}-${mm}-${String(lastDay).padStart(2, "0")}`,
+    label: `16th–${lastDay} ${monthLabel}`,
+  };
+}
+
+/**
+ * Formats a duration in minutes concisely (e.g. "45m", "1h 25m", "—").
+ */
+export function formatMinutesAsDuration(
+  minutes: number | null | undefined
+): string {
+  if (minutes === null || minutes === undefined || !Number.isFinite(minutes)) {
+    return "—";
+  }
+  const rounded = Math.max(0, Math.round(minutes));
+  if (rounded < 60) return `${rounded}m`;
+  const hours = Math.floor(rounded / 60);
+  const mins = rounded % 60;
+  return mins === 0 ? `${hours}h` : `${hours}h ${mins}m`;
+}
+
+/**
+ * Formats peso amounts compactly for chart axes (e.g. "₱0", "₱850", "₱14.9k").
+ */
+export function formatCompactPeso(amount: number): string {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  const abs = Math.abs(safe);
+  const sign = safe < 0 ? "-" : "";
+  if (abs >= 1_000_000) {
+    const val = abs / 1_000_000;
+    return `${sign}₱${val >= 10 ? val.toFixed(0) : val.toFixed(1)}M`;
+  }
+  if (abs >= 1000) {
+    const val = abs / 1000;
+    return `${sign}₱${val >= 100 ? val.toFixed(0) : val.toFixed(1).replace(/\.0$/, "")}k`;
+  }
+  return `${sign}₱${Math.round(abs)}`;
+}
+
+/**
  * Formats an ISO timestamp as a Manila wall-clock time (e.g. "9:05 AM").
  */
 export function formatStudioTime(

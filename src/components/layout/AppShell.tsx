@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
-import { Loader2, LogOut, Menu } from "lucide-react";
+import { LogOut, Menu } from "lucide-react";
 import { toast } from "sonner";
+import { ConfirmActionDialog } from "@/components/ConfirmActionDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -52,8 +53,7 @@ interface SidebarContentProps {
   role: UserRole;
   displayName: string;
   email: string;
-  isSigningOut: boolean;
-  onSignOut: () => void;
+  onRequestSignOut: () => void;
   onNavigate?: () => void;
   mobile?: boolean;
 }
@@ -62,8 +62,7 @@ function SidebarContent({
   role,
   displayName,
   email,
-  isSigningOut,
-  onSignOut,
+  onRequestSignOut,
   onNavigate,
   mobile = false,
 }: SidebarContentProps) {
@@ -154,23 +153,14 @@ function SidebarContent({
         <Button
           type="button"
           variant="outline"
-          onClick={onSignOut}
-          disabled={isSigningOut}
+          onClick={onRequestSignOut}
           className={cn(
             "w-full justify-start gap-2 rounded-md border-[#E5E5E3] bg-card text-sm font-medium text-foreground hover:bg-secondary",
             mobile ? "min-h-11" : "min-h-10"
           )}
         >
-          {isSigningOut ? (
-            <Loader2
-              className="size-4 animate-spin"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-          ) : (
-            <LogOut className="size-4" strokeWidth={1.75} aria-hidden="true" />
-          )}
-          {isSigningOut ? "Signing Out..." : "Sign Out"}
+          <LogOut className="size-4" strokeWidth={1.75} aria-hidden="true" />
+          Sign Out
         </Button>
       </div>
     </div>
@@ -180,23 +170,17 @@ function SidebarContent({
 export function AppShell() {
   const { user, profile, signOut } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [isSigningOut, setIsSigningOut] = useState(false);
+  const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
 
   const role: UserRole = isAdminRole(profile?.role) ? "admin" : "staff";
   const displayName =
     profile?.full_name?.trim() || user?.email?.split("@")[0] || "Studio User";
   const email = profile?.email ?? user?.email ?? "";
 
-  const handleSignOut = async () => {
-    setIsSigningOut(true);
-    try {
-      await signOut();
-      setMobileMenuOpen(false);
-      toast.success("Signed out.");
-    } catch {
-      toast.error("Failed to sign out. Please try again.");
-      setIsSigningOut(false);
-    }
+  const handleConfirmSignOut = async () => {
+    setMobileMenuOpen(false);
+    await signOut();
+    toast.success("Signed out.");
   };
 
   return (
@@ -207,8 +191,7 @@ export function AppShell() {
           role={role}
           displayName={displayName}
           email={email}
-          isSigningOut={isSigningOut}
-          onSignOut={handleSignOut}
+          onRequestSignOut={() => setSignOutConfirmOpen(true)}
         />
       </aside>
 
@@ -228,13 +211,33 @@ export function AppShell() {
             role={role}
             displayName={displayName}
             email={email}
-            isSigningOut={isSigningOut}
-            onSignOut={handleSignOut}
+            onRequestSignOut={() => setSignOutConfirmOpen(true)}
             onNavigate={() => setMobileMenuOpen(false)}
             mobile
           />
         </SheetContent>
       </Sheet>
+
+      <ConfirmActionDialog
+        open={signOutConfirmOpen}
+        onOpenChange={setSignOutConfirmOpen}
+        title="Sign Out"
+        confirmLabel="Sign Out"
+        tone="primary"
+        requireOnline={false}
+        onConfirm={handleConfirmSignOut}
+        description={
+          <>
+            <p>Sign out of 24 Studios Ops?</p>
+            <div className="rounded-md border border-[#E5E5E3] bg-[#F8F8F7] px-3 py-2 text-xs text-foreground">
+              <p className="font-semibold">{displayName}</p>
+              {email && (
+                <p className="mt-0.5 text-muted-foreground">{email}</p>
+              )}
+            </div>
+          </>
+        }
+      />
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Mobile sticky top bar */}

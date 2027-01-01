@@ -1,6 +1,7 @@
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { CalendarClock, Loader2, Plus, Wallet, WifiOff } from "lucide-react";
 import { toast } from "sonner";
+import { ConfirmActionDialog } from "@/components/ConfirmActionDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -49,8 +50,7 @@ export function OpenDepositsTab({
   const [method, setMethod] = useState<PaymentMethod>("cash");
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const settleInFlightRef = useRef(false);
+  const [confirmSettleOpen, setConfirmSettleOpen] = useState(false);
 
   const openDeposits = useMemo(() => {
     return orders
@@ -78,9 +78,9 @@ export function OpenDepositsTab({
     setError(null);
   };
 
-  const handleSettleSubmit = async (e: FormEvent) => {
+  const handleSettleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!selectedOrder || settleInFlightRef.current) return;
+    if (!selectedOrder) return;
     setError(null);
 
     if (!isOnline) {
@@ -105,45 +105,72 @@ export function OpenDepositsTab({
       return;
     }
 
-    settleInFlightRef.current = true;
-    setSubmitting(true);
-    try {
-      const { data, error: rpcError } = await supabase.rpc(
-        "record_order_payment",
-        {
-          p_order_id: selectedOrder.id,
-          p_additional_amount: roundMoney(parsedAmount),
-          p_payment_method: method,
-          p_notes: notes.trim() || undefined,
-        }
-      );
+    setConfirmSettleOpen(true);
+  };
 
-      if (rpcError) {
-        setError(rpcError.message);
-        toast.error(`Payment failed: ${rpcError.message}`);
-        return;
-      }
+  const handleConfirmSettle = async () => {
+    if (!selectedOrder) return;
+    setError(null);
 
-      const result = parseRecordOrderPaymentResponse(data);
-      const statusLabel =
-        result?.payment_status === "paid"
-          ? "Marked Paid"
-          : `Remaining ${formatCurrency(result?.remaining_balance ?? Math.max(0, remaining - parsedAmount))}`;
-
-      toast.success(
-        `${selectedOrder.order_no}: Recorded ${formatCurrency(parsedAmount)} via ${getPaymentMethodLabel(method)} · ${statusLabel}`
-      );
-      setSelectedOrder(null);
-      await onPaymentRecorded();
-    } finally {
-      settleInFlightRef.current = false;
-      setSubmitting(false);
+    if (!isOnline) {
+      throw new Error("You are offline. Reconnect before recording a payment.");
     }
+
+    const remaining = Math.max(
+      0,
+      roundMoney(selectedOrder.total_amount - selectedOrder.amount_paid)
+    );
+    const parsedAmount = roundMoney(Number(amountInput));
+
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      throw new Error("Payment amount must be greater than zero.");
+    }
+    if (parsedAmount > remaining + 0.001) {
+      throw new Error(
+        `Amount exceeds remaining balance (${formatCurrency(remaining)}).`
+      );
+    }
+
+    const { data, error: rpcError } = await supabase.rpc(
+      "record_order_payment",
+      {
+        p_order_id: selectedOrder.id,
+        p_additional_amount: parsedAmount,
+        p_payment_method: method,
+        p_notes: notes.trim() || undefined,
+      }
+    );
+
+    if (rpcError) {
+      setError(rpcError.message);
+      throw new Error(`Payment failed: ${rpcError.message}`);
+    }
+
+    const result = parseRecordOrderPaymentResponse(data);
+    const statusLabel =
+      result?.payment_status === "paid"
+        ? "Marked Paid"
+        : `Remaining ${formatCurrency(result?.remaining_balance ?? Math.max(0, remaining - parsedAmount))}`;
+
+    toast.success(
+      `${selectedOrder.order_no}: Recorded ${formatCurrency(parsedAmount)} via ${getPaymentMethodLabel(method)} · ${statusLabel}`
+    );
+    setSelectedOrder(null);
+    await onPaymentRecorded();
   };
 
   const activeRemaining = selectedOrder
     ? Math.max(0, roundMoney(selectedOrder.total_amount - selectedOrder.amount_paid))
     : 0;
+  const parsedSettleAmount = Number(amountInput);
+  const roundedSettleAmount =
+    Number.isFinite(parsedSettleAmount) && parsedSettleAmount > 0
+      ? roundMoney(parsedSettleAmount)
+      : 0;
+  const projectedRemaining = Math.max(
+    0,
+    roundMoney(activeRemaining - roundedSettleAmount)
+  );
 
   return (
     <div className="space-y-4">
@@ -482,17 +509,15 @@ export function OpenDepositsTab({
                   type="button"
                   variant="outline"
                   onClick={() => setSelectedOrder(null)}
-                  disabled={submitting}
                   className="min-h-11 rounded-md"
                 >
                   Cancel
                 </Button>
                 <Button
                   type="submit"
-                  disabled={submitting || !isOnline}
+                  disabled={!isOnline}
                   className="min-h-11 rounded-md bg-primary text-primary-foreground hover:bg-[#75171A]"
                 >
-                  {submitting && <Loader2 className="size-4 animate-spin" />}
                   Record Payment
                 </Button>
               </DialogFooter>
@@ -500,6 +525,55 @@ export function OpenDepositsTab({
           )}
         </DialogContent>
       </Dialog>
+
+      <ConfirmActionDialog
+        open={confirmSettleOpen && selectedOrder !== null}
+        onOpenChange={setConfirmSettleOpen}
+        title="Confirm Balance Payment"
+        confirmLabel="Record Payment"
+        tone="primary"
+        onConfirm={handleConfirmSettle}
+        description={
+          selectedOrder ? (
+            <>
+              <div className="space-y-1.5 rounded-md border border-[#E5E5E3] bg-[#F8F8F7] px-3 py-2.5 text-xs tabular-nums">
+                <p className="font-semibold text-foreground">
+                  <span className="font-mono">{selectedOrder.order_no}</span> —{" "}
+                  {selectedOrder.customer_name}
+                </p>
+                <div className="flex items-center justify-between gap-2 border-t border-[#E5E5E3] pt-1.5">
+                  <span className="text-muted-foreground">Amount</span>
+                  <span className="font-semibold text-foreground">
+                    {formatCurrency(roundedSettleAmount)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Method</span>
+                  <span className="font-medium text-foreground">
+                    {getPaymentMethodLabel(method)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Result</span>
+                  <span className="font-medium text-foreground">
+                    {projectedRemaining <= 0.001
+                      ? "Marked Paid"
+                      : `Remaining ${formatCurrency(projectedRemaining)}`}
+                  </span>
+                </div>
+                {notes.trim().length > 0 && (
+                  <p className="border-t border-[#E5E5E3] pt-1.5 text-muted-foreground">
+                    Ref: {notes.trim()}
+                  </p>
+                )}
+              </div>
+              <p>
+                This appends a payment entry to today&rsquo;s cash-flow ledger.
+              </p>
+            </>
+          ) : null
+        }
+      />
     </div>
   );
 }

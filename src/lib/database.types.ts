@@ -498,9 +498,13 @@ export type Database = {
           created_by: string
           effective_date: string
           id: string
+          is_active: boolean
           reason: string
           type: string
           user_id: string
+          void_reason: string | null
+          voided_at: string | null
+          voided_by: string | null
         }
         ComputedFields: never
         Insert: {
@@ -509,9 +513,13 @@ export type Database = {
           created_by: string
           effective_date: string
           id?: string
+          is_active?: boolean
           reason: string
           type: string
           user_id: string
+          void_reason?: string | null
+          voided_at?: string | null
+          voided_by?: string | null
         }
         Update: {
           amount?: number
@@ -519,9 +527,13 @@ export type Database = {
           created_by?: string
           effective_date?: string
           id?: string
+          is_active?: boolean
           reason?: string
           type?: string
           user_id?: string
+          void_reason?: string | null
+          voided_at?: string | null
+          voided_by?: string | null
         }
         Relationships: [
           {
@@ -534,6 +546,13 @@ export type Database = {
           {
             foreignKeyName: "payroll_adjustments_user_id_fkey"
             columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payroll_adjustments_voided_by_fkey"
+            columns: ["voided_by"]
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
@@ -1194,6 +1213,35 @@ export type Database = {
         Args: { p_end: string; p_start: string }
         Returns: Json
       }
+      create_payroll_adjustment: {
+        Args: {
+          p_amount: number
+          p_effective_date: string
+          p_reason: string
+          p_type: string
+          p_user_id: string
+        }
+        Returns: {
+          amount: number
+          created_at: string
+          created_by: string
+          effective_date: string
+          id: string
+          is_active: boolean
+          reason: string
+          type: string
+          user_id: string
+          void_reason: string | null
+          voided_at: string | null
+          voided_by: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "payroll_adjustments"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       create_pos_order: {
         Args: {
           p_addons?: Json
@@ -1293,8 +1341,13 @@ export type Database = {
           schedule_color: string | null
         }[]
       }
+      has_payroll_item_in_run: { Args: { p_run_id: string }; Returns: boolean }
       is_active_user: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      is_date_in_finalized_payroll: {
+        Args: { p_date: string }
+        Returns: boolean
+      }
       move_task_status: {
         Args: {
           p_position?: number
@@ -1383,6 +1436,29 @@ export type Database = {
       void_order: {
         Args: { p_order_id: string; p_void_reason: string }
         Returns: undefined
+      }
+      void_payroll_adjustment: {
+        Args: { p_adjustment_id: string; p_void_reason?: string }
+        Returns: {
+          amount: number
+          created_at: string
+          created_by: string
+          effective_date: string
+          id: string
+          is_active: boolean
+          reason: string
+          type: string
+          user_id: string
+          void_reason: string | null
+          voided_at: string | null
+          voided_by: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "payroll_adjustments"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
     }
     Enums: {

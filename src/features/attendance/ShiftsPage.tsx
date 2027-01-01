@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
-  Clock,
   Download,
   FileText,
+  GanttChart,
   LayoutGrid,
   Loader2,
   Plus,
@@ -16,13 +16,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { HorizontalTimeline } from "@/features/attendance/HorizontalTimeline";
 import { PersonalScheduleView } from "@/features/attendance/PersonalScheduleView";
 import {
   ShiftFormDialog,
   type ShiftStaffOption,
 } from "@/features/attendance/ShiftFormDialog";
 import { StaffColorPicker } from "@/features/attendance/StaffColorPicker";
-import { WeeklyTimetableView } from "@/features/attendance/WeeklyTimetableView";
 import {
   exportWeeklySchedulePdf,
   exportWeeklySchedulePng,
@@ -50,7 +50,7 @@ import {
 import { supabase } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 
-type ScheduleViewMode = "matrix" | "timetable";
+type ScheduleViewMode = "matrix" | "timeline";
 
 function shiftCellKey(userId: string, shiftDate: string): string {
   return `${userId}::${shiftDate}`;
@@ -63,6 +63,7 @@ export function ShiftsPage() {
   const [anchorDate, setAnchorDate] = useState<string>(studioToday);
   const [activeTab, setActiveTab] = useState<string>("team");
   const [viewMode, setViewMode] = useState<ScheduleViewMode>("matrix");
+  const [selectedStaffId, setSelectedStaffId] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const [staffOptions, setStaffOptions] = useState<ShiftStaffOption[]>([]);
@@ -209,6 +210,34 @@ export function ShiftsPage() {
     [staffOptions, hoursByStaff]
   );
 
+  const effectiveSelectedStaffId = useMemo(() => {
+    if (!selectedStaffId) return null;
+    return staffOptions.some((s) => s.id === selectedStaffId)
+      ? selectedStaffId
+      : null;
+  }, [selectedStaffId, staffOptions]);
+
+  const visibleStaffOptions = useMemo(
+    () =>
+      effectiveSelectedStaffId
+        ? staffOptions.filter((s) => s.id === effectiveSelectedStaffId)
+        : staffOptions,
+    [staffOptions, effectiveSelectedStaffId]
+  );
+
+  const visibleTeamShifts = useMemo(
+    () =>
+      effectiveSelectedStaffId
+        ? teamShifts.filter((shift) => shift.user_id === effectiveSelectedStaffId)
+        : teamShifts,
+    [teamShifts, effectiveSelectedStaffId]
+  );
+
+  const selectedStaffName = effectiveSelectedStaffId
+    ? (staffOptions.find((s) => s.id === effectiveSelectedStaffId)?.fullName ??
+      null)
+    : null;
+
   const personalTotalHours = useMemo(
     () =>
       personalShifts.reduce(
@@ -270,13 +299,22 @@ export function ShiftsPage() {
   const buildExportOptions = (): ScheduleExportOptions => {
     const viewingTeam = isAdmin && activeTab === "team";
     if (viewingTeam) {
+      const legendEntries = effectiveSelectedStaffId
+        ? timetableStaffEntries.filter((e) => e.id === effectiveSelectedStaffId)
+        : timetableStaffEntries;
+
       return {
         title: "Weekly Shift Schedule",
+        viewMode,
         weekStart: week.start,
         weekEnd: week.end,
         weekDates: week.dates,
-        shifts: teamShifts,
-        staffLegend: timetableStaffEntries.map((entry) => ({
+        studioToday,
+        filterLabel: selectedStaffName
+          ? `Filtered: ${selectedStaffName}`
+          : undefined,
+        shifts: visibleTeamShifts,
+        staffLegend: legendEntries.map((entry) => ({
           id: entry.id,
           fullName: entry.fullName,
           color: entry.color,
@@ -292,9 +330,11 @@ export function ShiftsPage() {
     );
     return {
       title: `${currentUserName} — Weekly Schedule`,
+      viewMode,
       weekStart: week.start,
       weekEnd: week.end,
       weekDates: week.dates,
+      studioToday,
       shifts: personalShifts,
       staffLegend: [
         {
@@ -379,7 +419,7 @@ export function ShiftsPage() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {/* Matrix | Timetable Segmented Toggle */}
+        {/* Matrix | Timeline Segmented Toggle */}
         <div
           role="group"
           aria-label="Schedule view mode"
@@ -390,7 +430,7 @@ export function ShiftsPage() {
             onClick={() => setViewMode("matrix")}
             aria-pressed={viewMode === "matrix"}
             className={cn(
-              "inline-flex min-h-9 items-center gap-1.5 rounded-[4px] px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+              "inline-flex min-h-10 items-center gap-1.5 rounded-[4px] px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
               viewMode === "matrix"
                 ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground hover:bg-secondary hover:text-foreground"
@@ -401,17 +441,17 @@ export function ShiftsPage() {
           </button>
           <button
             type="button"
-            onClick={() => setViewMode("timetable")}
-            aria-pressed={viewMode === "timetable"}
+            onClick={() => setViewMode("timeline")}
+            aria-pressed={viewMode === "timeline"}
             className={cn(
-              "inline-flex min-h-9 items-center gap-1.5 rounded-[4px] px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-              viewMode === "timetable"
+              "inline-flex min-h-10 items-center gap-1.5 rounded-[4px] px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+              viewMode === "timeline"
                 ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground hover:bg-secondary hover:text-foreground"
             )}
           >
-            <Clock className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-            Timetable
+            <GanttChart className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+            Timeline
           </button>
         </div>
 
@@ -535,70 +575,141 @@ export function ShiftsPage() {
               <Card className="rounded-md border border-[#E5E5E3] bg-card px-6 py-14 text-center text-sm text-muted-foreground shadow-none">
                 No active staff profiles found yet. Activate staff accounts in Staff & Access.
               </Card>
-            ) : viewMode === "timetable" ? (
-              <WeeklyTimetableView
-                weekDates={week.dates}
-                studioToday={studioToday}
-                shifts={teamShifts}
-                staffEntries={timetableStaffEntries}
-                interactive
-                canEditColors
-                onEditShift={openEditDialog}
-                onAddShiftAt={(date, startTime, endTime) =>
-                  openAddDialog(undefined, date, startTime, endTime)
-                }
-                onColorSaved={handleColorSaved}
-              />
             ) : (
               <>
-                {/* Desktop / Tablet Matrix Grid */}
-                <Card className="hidden gap-0 overflow-hidden rounded-md border border-[#E5E5E3] bg-card p-0 shadow-none md:block">
-                  <div className="overflow-x-auto">
-                    <table className="w-full min-w-[940px] border-collapse text-left text-sm">
-                      <thead>
-                        <tr className="border-b border-[#E5E5E3] bg-secondary/70">
-                          <th className="sticky left-0 z-10 w-52 border-r border-[#E5E5E3] bg-secondary px-3.5 py-3 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
-                            Staff
-                          </th>
-                          {week.dates.map((date) => {
-                            const short = formatStudioShortDay(date);
-                            const isToday = date === studioToday;
-                            return (
-                              <th
-                                key={date}
-                                className={cn(
-                                  "min-w-[122px] border-r border-[#E5E5E3] px-2.5 py-2.5 text-left",
-                                  isToday && "bg-brand-subtle/40"
-                                )}
-                              >
-                                <div className="flex items-center justify-between gap-1">
-                                  <span
+                {/* Interactive Staff Legend Filter Bar */}
+                <div className="flex flex-wrap items-center gap-2 rounded-md border border-[#E5E5E3] bg-card px-3 py-2.5">
+                  <span className="mr-0.5 text-[10px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">
+                    Legend
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedStaffId(null)}
+                    aria-pressed={effectiveSelectedStaffId === null}
+                    className={cn(
+                      "inline-flex min-h-11 items-center rounded-md border px-3.5 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none",
+                      effectiveSelectedStaffId === null
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-[#E5E5E3] bg-background text-foreground hover:bg-secondary"
+                    )}
+                  >
+                    All
+                  </button>
+                  {timetableStaffEntries.map((entry) => {
+                    const isSelected = effectiveSelectedStaffId === entry.id;
+                    return (
+                      <div
+                        key={entry.id}
+                        className={cn(
+                          "inline-flex min-h-11 items-center rounded-md border pl-1.5 transition-colors",
+                          isSelected
+                            ? "border-primary bg-brand-subtle/60"
+                            : "border-[#E5E5E3] bg-secondary/35 hover:bg-secondary/70"
+                        )}
+                      >
+                        <StaffColorPicker
+                          userId={entry.id}
+                          fullName={entry.fullName}
+                          persistedColor={entry.persistedColor}
+                          resolvedColor={entry.color}
+                          size="sm"
+                          onSaved={(nextKey) =>
+                            handleColorSaved(entry.id, nextKey)
+                          }
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedStaffId((prev) =>
+                              prev === entry.id ? null : entry.id
+                            )
+                          }
+                          aria-pressed={isSelected}
+                          className="inline-flex min-h-11 items-center gap-1.5 pr-3 pl-1 text-xs focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none"
+                        >
+                          <span
+                            className={cn(
+                              "font-medium",
+                              isSelected ? "font-semibold text-brand" : "text-foreground"
+                            )}
+                          >
+                            {entry.fullName}
+                          </span>
+                          <span className="text-[11px] text-muted-foreground tabular-nums">
+                            {formatHours(entry.totalHours)}
+                          </span>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {viewMode === "timeline" ? (
+                  <HorizontalTimeline
+                    weekDates={week.dates}
+                    studioToday={studioToday}
+                    shifts={visibleTeamShifts}
+                    boundsShifts={teamShifts}
+                    staffEntries={timetableStaffEntries}
+                    interactive
+                    onEditShift={openEditDialog}
+                    onAddShiftForDate={(date) =>
+                      openAddDialog(
+                        effectiveSelectedStaffId ?? undefined,
+                        date
+                      )
+                    }
+                  />
+                ) : (
+                  <>
+                    {/* Desktop / Tablet Matrix Grid */}
+                    <Card className="hidden gap-0 overflow-hidden rounded-md border border-[#E5E5E3] bg-card p-0 shadow-none md:block">
+                      <div className="overflow-x-auto">
+                        <table className="w-full min-w-[940px] border-collapse text-left text-sm">
+                          <thead>
+                            <tr className="border-b border-[#E5E5E3] bg-secondary/70">
+                              <th className="sticky left-0 z-10 w-52 border-r border-[#E5E5E3] bg-secondary px-3.5 py-3 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+                                Staff
+                              </th>
+                              {week.dates.map((date) => {
+                                const short = formatStudioShortDay(date);
+                                const isToday = date === studioToday;
+                                return (
+                                  <th
+                                    key={date}
                                     className={cn(
-                                      "text-[11px] font-semibold tracking-[0.08em] uppercase",
-                                      isToday ? "text-brand" : "text-muted-foreground"
+                                      "min-w-[122px] border-r border-[#E5E5E3] px-2.5 py-2.5 text-left",
+                                      isToday && "bg-brand-subtle/40"
                                     )}
                                   >
-                                    {short.weekday}
-                                  </span>
-                                  {isToday && (
-                                    <span className="text-[9px] font-semibold tracking-wider text-brand uppercase">
-                                      Today
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="text-xs font-semibold text-foreground">
-                                  {short.monthDay}
-                                </div>
+                                    <div className="flex items-center justify-between gap-1">
+                                      <span
+                                        className={cn(
+                                          "text-[11px] font-semibold tracking-[0.08em] uppercase",
+                                          isToday ? "text-brand" : "text-muted-foreground"
+                                        )}
+                                      >
+                                        {short.weekday}
+                                      </span>
+                                      {isToday && (
+                                        <span className="text-[9px] font-semibold tracking-wider text-brand uppercase">
+                                          Today
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-xs font-semibold text-foreground">
+                                      {short.monthDay}
+                                    </div>
+                                  </th>
+                                );
+                              })}
+                              <th className="w-24 px-3 py-3 text-right text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+                                Hrs
                               </th>
-                            );
-                          })}
-                          <th className="w-24 px-3 py-3 text-right text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
-                            Hrs
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {staffOptions.map((staff) => {
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {visibleStaffOptions.map((staff) => {
                           const weeklyHrs = hoursByStaff.get(staff.id) ?? 0;
                           const color =
                             staffColorMap.get(staff.id) ??
@@ -723,7 +834,7 @@ export function ShiftsPage() {
                   {week.dates.map((date) => {
                     const short = formatStudioShortDay(date);
                     const isToday = date === studioToday;
-                    const dayItems = staffOptions.flatMap((staff) =>
+                    const dayItems = visibleStaffOptions.flatMap((staff) =>
                       (shiftsByCell.get(shiftCellKey(staff.id, date)) ?? []).map(
                         (shift) => ({ staff, shift })
                       )
@@ -824,6 +935,8 @@ export function ShiftsPage() {
                     );
                   })}
                 </div>
+                  </>
+                )}
               </>
             )}
           </TabsContent>

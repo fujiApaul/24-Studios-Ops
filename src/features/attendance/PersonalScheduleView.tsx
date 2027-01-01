@@ -3,7 +3,7 @@ import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
-import { WeeklyTimetableView } from "@/features/attendance/WeeklyTimetableView";
+import { HorizontalTimeline } from "@/features/attendance/HorizontalTimeline";
 import { resolveStaffScheduleColor } from "@/features/attendance/scheduleColors";
 import {
   formatAttendanceRpcError,
@@ -22,7 +22,7 @@ interface PersonalScheduleViewProps {
   userId: string;
   staffName: string;
   scheduleColor: string | null;
-  viewMode: "matrix" | "timetable";
+  viewMode: "matrix" | "timeline";
   weekDates: string[];
   weekStart: string;
   weekEnd: string;
@@ -153,8 +153,8 @@ export function PersonalScheduleView({
         <Card className="rounded-md border border-status-danger-border bg-status-danger-subtle p-4 text-sm text-destructive shadow-none">
           {error}
         </Card>
-      ) : viewMode === "timetable" ? (
-        <WeeklyTimetableView
+      ) : viewMode === "timeline" ? (
+        <HorizontalTimeline
           weekDates={weekDates}
           studioToday={studioToday}
           shifts={shifts}

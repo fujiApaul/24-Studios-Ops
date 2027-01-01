@@ -18,8 +18,15 @@
 --     no active profiles or no active packages exist.
 --   - Leaves template_id NULL on all [QA_SEED] tasks so "Load Today's Routines"
 --     remains cleanly testable without uniq_template_scheduled_date collisions.
---   - Uses ORD-YYYYMMDD-90xx order numbers so it never collides with
---     public.order_no_seq.
+--   - Uses ORD-YYYYMMDD-90xx (parent) and ORD-YYYYMMDD-91xx (linked add-on)
+--     order numbers so it never collides with public.order_no_seq.
+--
+-- NOTE (migration 0008+):
+--   - Deletes [QA_SEED] payroll_runs before payroll_adjustments, time_logs,
+--     and attendance_overrides so trg_guard_finalized_* triggers never block
+--     re-running this script.
+--   - If you manually finalized a non-[QA_SEED] payroll run overlapping
+--     [QA_SEED] dates, delete that manual test run first before re-seeding.
 -- ============================================================================
 
 BEGIN;
@@ -54,10 +61,12 @@ DECLARE
   v_extra_pax_addon public.addons%ROWTYPE;
   v_extra_bd_addon public.addons%ROWTYPE;
   v_print_addon public.addons%ROWTYPE;
+  v_fallback_addon public.addons%ROWTYPE;
   v_has_editing_addon boolean := false;
   v_has_extra_pax_addon boolean := false;
   v_has_extra_bd_addon boolean := false;
   v_has_print_addon boolean := false;
+  v_has_fallback_addon boolean := false;
   v_backdrop_ids uuid[];
   v_bd_count int := 0;
   v_stu10 public.promotions%ROWTYPE;
@@ -127,11 +136,43 @@ DECLARE
   v_log_note text;
   v_admin_stamp text;
 
+  -- Payment timestamp helpers (keep order_payments.work_date == Manila date of paid_at)
+  v_pay_ts timestamptz;
+  v_dep_ts timestamptz;
+  v_bal_ts timestamptz;
+
+  -- Linked mid-shoot add-on order capture & loop vars (0006/0007)
+  v_link_parent_ids uuid[] := '{}';
+  v_link_parent_customers text[] := '{}';
+  v_link_parent_dates date[] := '{}';
+  v_link_parent_sessions timestamptz[] := '{}';
+  v_link_parent_count int := 0;
+  v_child_idx int;
+  v_child_order_id uuid;
+  v_child_order_no text;
+  v_child_subtotal numeric(10,2);
+  v_child_work_date date;
+  v_child_session_at timestamptz;
+  v_child_pay_method text;
+  v_child_addon public.addons%ROWTYPE;
+  v_extra_bd_id uuid;
+  v_extra_bd_name text;
+
+  -- Historical finalized payroll run vars (0008)
+  v_hist_start date;
+  v_hist_end date;
+  v_hist_run_id uuid;
+  v_half_mins numeric;
+  v_full_mins numeric;
+
   -- Summary counters
   v_orders_created int := 0;
+  v_linked_addons_created int := 0;
   v_shifts_created int := 0;
   v_logs_created int := 0;
   v_overrides_created int := 0;
+  v_adjustments_created int := 0;
+  v_payroll_runs_created int := 0;
   v_tasks_created int := 0;
 
   -- Realistic customer names (Bulacan/Philippines studio feel)
@@ -164,23 +205,69 @@ DECLARE
 BEGIN
   -- --------------------------------------------------------------------------
   -- 0. Idempotent Pre-Cleanup (removes ONLY previous [QA_SEED] rows)
+  --    Delete [QA_SEED] payroll_runs FIRST so 0008's trg_guard_finalized_*
+  --    triggers never block re-running this script.
   -- --------------------------------------------------------------------------
+  DELETE FROM public.payroll_run_items
+  WHERE run_id IN (
+    SELECT id FROM public.payroll_runs WHERE notes LIKE '%[QA_SEED]%'
+  );
+
+  DELETE FROM public.payroll_runs
+  WHERE notes LIKE '%[QA_SEED]%';
+
+  DELETE FROM public.payroll_adjustments
+  WHERE reason LIKE '%[QA_SEED]%';
+
   DELETE FROM public.tasks
   WHERE description LIKE '%[QA_SEED]%'
-     OR order_id IN (SELECT id FROM public.orders WHERE notes LIKE '%[QA_SEED]%');
+     OR order_id IN (
+       SELECT id
+       FROM public.orders
+       WHERE notes LIKE '%[QA_SEED]%'
+          OR parent_order_id IN (SELECT id FROM public.orders WHERE notes LIKE '%[QA_SEED]%')
+     );
 
   DELETE FROM public.order_payments
-  WHERE order_id IN (SELECT id FROM public.orders WHERE notes LIKE '%[QA_SEED]%')
+  WHERE order_id IN (
+          SELECT id
+          FROM public.orders
+          WHERE notes LIKE '%[QA_SEED]%'
+             OR parent_order_id IN (SELECT id FROM public.orders WHERE notes LIKE '%[QA_SEED]%')
+        )
      OR notes LIKE '%[QA_SEED]%';
 
   DELETE FROM public.order_promotions
-  WHERE order_id IN (SELECT id FROM public.orders WHERE notes LIKE '%[QA_SEED]%');
+  WHERE order_id IN (
+    SELECT id
+    FROM public.orders
+    WHERE notes LIKE '%[QA_SEED]%'
+       OR parent_order_id IN (SELECT id FROM public.orders WHERE notes LIKE '%[QA_SEED]%')
+  );
 
   DELETE FROM public.order_backdrops
-  WHERE order_id IN (SELECT id FROM public.orders WHERE notes LIKE '%[QA_SEED]%');
+  WHERE order_id IN (
+    SELECT id
+    FROM public.orders
+    WHERE notes LIKE '%[QA_SEED]%'
+       OR parent_order_id IN (SELECT id FROM public.orders WHERE notes LIKE '%[QA_SEED]%')
+  );
 
   DELETE FROM public.order_items
-  WHERE order_id IN (SELECT id FROM public.orders WHERE notes LIKE '%[QA_SEED]%');
+  WHERE order_id IN (
+    SELECT id
+    FROM public.orders
+    WHERE notes LIKE '%[QA_SEED]%'
+       OR parent_order_id IN (SELECT id FROM public.orders WHERE notes LIKE '%[QA_SEED]%')
+  );
+
+  -- Delete child linked add-on orders BEFORE parent orders (FK safety)
+  DELETE FROM public.orders
+  WHERE parent_order_id IS NOT NULL
+    AND (
+      notes LIKE '%[QA_SEED]%'
+      OR parent_order_id IN (SELECT id FROM public.orders WHERE notes LIKE '%[QA_SEED]%')
+    );
 
   DELETE FROM public.orders
   WHERE notes LIKE '%[QA_SEED]%';
@@ -318,6 +405,13 @@ BEGIN
   LIMIT 1;
   v_has_print_addon := FOUND;
 
+  SELECT * INTO v_fallback_addon
+  FROM public.addons
+  WHERE is_active = true
+  ORDER BY sort_order ASC
+  LIMIT 1;
+  v_has_fallback_addon := FOUND;
+
   -- Backdrops (prefer available/low solid backdrops)
   SELECT COALESCE(array_agg(id ORDER BY sort_order ASC), '{}')
   INTO v_backdrop_ids
@@ -388,7 +482,8 @@ BEGIN
       WHEN 13 THEN v_work_date := v_today - 6;  v_booking_type := 'walk_in'; v_pay_method := 'e_wallet'; v_pkg := v_solo_duo_pkg; v_use_stu10 := true;
       WHEN 14 THEN v_work_date := v_today - 5;  v_booking_type := 'walk_in'; v_pay_method := 'cash';     v_pay_status := 'voided'; v_pkg := v_solo_duo_pkg; v_void_reason := '[QA_SEED] Duplicate test order entered by mistake'; v_voided_by := v_admin_id;
       WHEN 15 THEN v_work_date := v_today - 4;  v_booking_type := 'booking'; v_pay_method := 'e_wallet'; v_pkg := v_bday_pkg;     v_add_pax_qty := 1; v_is_split_pay := true;
-      WHEN 16 THEN v_work_date := v_today - 3;  v_booking_type := 'walk_in'; v_pay_method := 'bank';     v_use_pkg := false;      v_add_print_qty := 3;
+      -- Cross-day split payment: ₱300 e_wallet deposit on v_today - 3, cash balance collected TODAY
+      WHEN 16 THEN v_work_date := v_today - 3;  v_booking_type := 'booking'; v_pay_method := 'e_wallet'; v_pkg := v_group_pkg;    v_is_split_pay := true;
       -- Voided booking (17)
       WHEN 17 THEN v_work_date := v_today - 2;  v_booking_type := 'booking'; v_pay_method := 'bank';     v_pay_status := 'voided'; v_pkg := v_group_pkg; v_void_reason := '[QA_SEED] Client cancelled session and requested void'; v_voided_by := v_admin_id;
       -- Yesterday / overdue SLA shoots (18..20)
@@ -579,15 +674,24 @@ BEGIN
       );
     END IF;
 
-    -- Order payments (supports split deposit + balance payments)
+    -- Order payments (work_date strictly matches Manila date of paid_at)
     IF v_paid > 0 THEN
       IF v_is_split_pay AND v_pay_status = 'paid' AND v_paid > 300.00 THEN
+        IF v_i = 16 THEN
+          -- Cross-day split: deposit paid on v_today - 3, balance paid TODAY
+          v_dep_ts := LEAST(v_now, v_session_at);
+          v_bal_ts := LEAST(v_now, v_today_start + (v_elapsed_today * 0.40::float8));
+        ELSE
+          v_dep_ts := LEAST(v_now, v_session_at - interval '1 day');
+          v_bal_ts := LEAST(v_now, v_session_at);
+        END IF;
+
         INSERT INTO public.order_payments (
           order_id, amount, payment_method, payment_kind, recorded_by, work_date, paid_at, notes
         )
         VALUES (
           v_order_id, 300.00, 'e_wallet', 'initial', v_creator_id,
-          v_work_date, LEAST(v_now, v_session_at - interval '1 day'),
+          (v_dep_ts AT TIME ZONE v_tz)::date, v_dep_ts,
           '[QA_SEED] Reservation deposit'
         );
         INSERT INTO public.order_payments (
@@ -595,19 +699,31 @@ BEGIN
         )
         VALUES (
           v_order_id, v_paid - 300.00, 'cash', 'balance', v_creator_id,
-          v_work_date, LEAST(v_now, v_session_at),
-          '[QA_SEED] Session-day remaining balance'
+          (v_bal_ts AT TIME ZONE v_tz)::date, v_bal_ts,
+          CASE WHEN v_i = 16
+               THEN '[QA_SEED] Cross-day remaining balance collected today'
+               ELSE '[QA_SEED] Session-day remaining balance'
+          END
         );
       ELSE
+        v_pay_ts := LEAST(v_now, v_session_at);
         INSERT INTO public.order_payments (
           order_id, amount, payment_method, payment_kind, recorded_by, work_date, paid_at, notes
         )
         VALUES (
           v_order_id, v_paid, v_pay_method, 'initial', v_creator_id,
-          v_work_date, LEAST(v_now, v_session_at),
+          (v_pay_ts AT TIME ZONE v_tz)::date, v_pay_ts,
           '[QA_SEED] Initial payment'
         );
       END IF;
+    END IF;
+
+    -- Capture 3 non-voided parent orders (historical, yesterday, today) for linked add-on orders
+    IF v_i IN (8, 18, 21) AND v_pay_status <> 'voided' THEN
+      v_link_parent_ids := array_append(v_link_parent_ids, v_order_id);
+      v_link_parent_customers := array_append(v_link_parent_customers, v_cust_name);
+      v_link_parent_dates := array_append(v_link_parent_dates, v_work_date);
+      v_link_parent_sessions := array_append(v_link_parent_sessions, v_session_at);
     END IF;
 
     -- Collect non-voided package orders for shoot card linking
@@ -634,6 +750,116 @@ BEGIN
   END LOOP;
 
   v_shoot_count := COALESCE(array_length(v_shoot_order_ids, 1), 0);
+
+  -- --------------------------------------------------------------------------
+  -- 2b. Linked Mid-Shoot Add-On Orders (parent_order_id IS NOT NULL)
+  -- --------------------------------------------------------------------------
+  v_link_parent_count := COALESCE(array_length(v_link_parent_ids, 1), 0);
+  IF v_has_fallback_addon AND v_link_parent_count > 0 THEN
+    FOR v_child_idx IN 1..v_link_parent_count LOOP
+      v_child_work_date := v_link_parent_dates[v_child_idx];
+      v_child_session_at := LEAST(v_now, v_link_parent_sessions[v_child_idx] + interval '15 minutes');
+      v_child_order_no := 'ORD-' || to_char(v_child_work_date, 'YYYYMMDD') || '-' || lpad((9100 + v_child_idx)::text, 4, '0');
+      v_child_pay_method := CASE v_child_idx WHEN 2 THEN 'e_wallet' ELSE 'cash' END;
+
+      IF v_child_idx = 1 THEN
+        -- Historical linked add-on (extra prints x2)
+        IF v_has_print_addon THEN
+          v_child_addon := v_print_addon;
+        ELSE
+          v_child_addon := v_fallback_addon;
+        END IF;
+        v_child_subtotal := v_child_addon.price * 2;
+      ELSIF v_child_idx = 2 THEN
+        -- Yesterday linked add-on (editing addon x1)
+        IF v_has_editing_addon THEN
+          v_child_addon := v_editing_addon;
+        ELSE
+          v_child_addon := v_fallback_addon;
+        END IF;
+        v_child_subtotal := v_child_addon.price;
+      ELSE
+        -- Today linked add-on (extra backdrop x1 + extra print x1 if available)
+        IF v_has_extra_bd_addon THEN
+          v_child_addon := v_extra_bd_addon;
+        ELSE
+          v_child_addon := v_fallback_addon;
+        END IF;
+        v_child_subtotal := v_child_addon.price;
+        IF v_has_print_addon AND v_print_addon.id <> v_child_addon.id THEN
+          v_child_subtotal := v_child_subtotal + v_print_addon.price;
+        END IF;
+      END IF;
+
+      INSERT INTO public.orders (
+        order_no, created_by, customer_name, booking_type, session_at,
+        total_pax, eligible_heads, id_verified, payment_method, payment_status,
+        subtotal_amount, discount_amount, total_amount, amount_paid,
+        notes, work_date, created_at, parent_order_id
+      )
+      VALUES (
+        v_child_order_no, v_primary_staff_id, v_link_parent_customers[v_child_idx],
+        'walk_in', v_child_session_at,
+        1, 0, false, v_child_pay_method, 'paid',
+        v_child_subtotal, 0, v_child_subtotal, v_child_subtotal,
+        format('[QA_SEED] Linked mid-shoot add-on order #%s', v_child_idx),
+        v_child_work_date, v_child_session_at, v_link_parent_ids[v_child_idx]
+      )
+      RETURNING id INTO v_child_order_id;
+
+      v_linked_addons_created := v_linked_addons_created + 1;
+
+      INSERT INTO public.order_items (
+        order_id, item_type, item_id, item_name_snapshot, unit_price_snapshot, quantity, line_total
+      )
+      VALUES (
+        v_child_order_id, 'addon', v_child_addon.id, v_child_addon.name, v_child_addon.price,
+        CASE WHEN v_child_idx = 1 THEN 2 ELSE 1 END,
+        v_child_addon.price * CASE WHEN v_child_idx = 1 THEN 2 ELSE 1 END
+      );
+
+      IF v_child_idx = 3 AND v_has_print_addon AND v_print_addon.id <> v_child_addon.id THEN
+        INSERT INTO public.order_items (
+          order_id, item_type, item_id, item_name_snapshot, unit_price_snapshot, quantity, line_total
+        )
+        VALUES (
+          v_child_order_id, 'addon', v_print_addon.id, v_print_addon.name, v_print_addon.price, 1, v_print_addon.price
+        );
+      END IF;
+
+      -- Attach 1 extra backdrop not already on the parent order (on child #3)
+      IF v_child_idx = 3 AND v_bd_count > 0 THEN
+        v_extra_bd_id := NULL;
+        SELECT b.id, b.name
+        INTO v_extra_bd_id, v_extra_bd_name
+        FROM public.backdrops b
+        WHERE b.id = ANY(v_backdrop_ids)
+          AND NOT EXISTS (
+            SELECT 1 FROM public.order_backdrops ob
+            WHERE ob.order_id = v_link_parent_ids[v_child_idx]
+              AND ob.backdrop_id = b.id
+          )
+        ORDER BY b.sort_order ASC
+        LIMIT 1;
+
+        IF v_extra_bd_id IS NOT NULL THEN
+          INSERT INTO public.order_backdrops (order_id, backdrop_id, backdrop_name_snapshot)
+          VALUES (v_child_order_id, v_extra_bd_id, v_extra_bd_name)
+          ON CONFLICT (order_id, backdrop_id) DO NOTHING;
+        END IF;
+      END IF;
+
+      v_pay_ts := v_child_session_at;
+      INSERT INTO public.order_payments (
+        order_id, amount, payment_method, payment_kind, recorded_by, work_date, paid_at, notes
+      )
+      VALUES (
+        v_child_order_id, v_child_subtotal, v_child_pay_method, 'initial', v_primary_staff_id,
+        (v_pay_ts AT TIME ZONE v_tz)::date, v_pay_ts,
+        format('[QA_SEED] Mid-shoot add-on payment #%s', v_child_idx)
+      );
+    END LOOP;
+  END IF;
 
   -- --------------------------------------------------------------------------
   -- 3. Weekly Shifts (previous week, current week, next week)
@@ -861,6 +1087,32 @@ BEGIN
   WHERE note LIKE '%[QA_SEED]%';
 
   -- --------------------------------------------------------------------------
+  -- 4b. Payroll Adjustments (4 active + 1 soft-voided across v_today - 16..-3)
+  --     Inserted BEFORE the historical finalized payroll run in Section 6.
+  -- --------------------------------------------------------------------------
+  INSERT INTO public.payroll_adjustments (
+    user_id, effective_date, type, amount, reason, is_active, created_by
+  )
+  VALUES
+    (v_primary_staff_id,   v_today - 16, 'bonus',         350.00, '[QA_SEED] Weekend peak shoot bonus', true, v_admin_id),
+    (v_primary_staff_id,   v_today - 11, 'overtime',      250.00, '[QA_SEED] Extended evening group shoot overtime', true, v_admin_id),
+    (v_secondary_staff_id, v_today - 8,  'reimbursement', 180.00, '[QA_SEED] Prop tape & backdrop clamp reimbursement', true, v_admin_id),
+    (v_primary_staff_id,   v_today - 5,  'cash_advance',  500.00, '[QA_SEED] Mid-cutoff cash advance', true, v_admin_id);
+
+  INSERT INTO public.payroll_adjustments (
+    user_id, effective_date, type, amount, reason, is_active, created_by,
+    voided_by, voided_at, void_reason
+  )
+  VALUES (
+    v_primary_staff_id, v_today - 3, 'bonus', 200.00,
+    '[QA_SEED] Duplicate bonus entry (soft-voided)',
+    false, v_admin_id, v_admin_id, v_now - interval '1 day',
+    '[QA_SEED] Entered twice'
+  );
+
+  v_adjustments_created := 5;
+
+  -- --------------------------------------------------------------------------
   -- 5. Hybrid Kanban Tasks & Completed Log
   -- --------------------------------------------------------------------------
   -- 5a. Active Shoot Cards (9 cards covering overdue, amber <4h, fresh today, upcoming & unassigned)
@@ -977,12 +1229,18 @@ BEGIN
       )
       VALUES (
         v_done_daily_titles[v_i],
-        format('Completed routine task #%s today. [QA_SEED]', v_i),
+        CASE WHEN v_i = 2
+             THEN 'Completed unassigned routine task today. [QA_SEED]'
+             ELSE format('Completed routine task #%s today. [QA_SEED]', v_i)
+        END,
         'daily', NULL, 'normal',
-        v_today, NULL, NULL, v_uid, 'done',
+        v_today, NULL, NULL,
+        CASE WHEN v_i = 2 THEN NULL ELSE v_uid END,
+        'done',
         v_i * 50, NULL,
         v_today_start + (v_elapsed_today * (v_i::float8 / 6.0::float8)),
-        v_uid, false, v_admin_id
+        CASE WHEN v_i = 2 THEN v_primary_staff_id ELSE v_uid END,
+        false, v_admin_id
       );
     ELSE
       v_so_idx := LEAST(v_shoot_count, v_i - 2);
@@ -1029,7 +1287,9 @@ BEGIN
         v_shoot_descs[v_so_idx],
         'shoot', 'ready_pickup',
         CASE WHEN v_shoot_has_edit[v_so_idx] THEN 'urgent' ELSE 'normal' END,
-        v_work_date, NULL, v_shoot_order_ids[v_so_idx], v_uid, 'done',
+        v_work_date, NULL, v_shoot_order_ids[v_so_idx],
+        CASE WHEN v_i = 3 THEN NULL ELSE v_uid END,
+        'done',
         1000 + v_i,
         -- SLA due 24h after shoot date 14:00 PHT; 3 shoots marked SLA Late
         ((v_work_date + 1)::timestamp + time '14:00') AT TIME ZONE v_tz,
@@ -1037,7 +1297,8 @@ BEGIN
           WHEN v_i IN (6, 15, 24) THEN ((v_work_date + 1)::timestamp + time '16:30') AT TIME ZONE v_tz
           ELSE ((v_work_date)::timestamp + time '19:30') AT TIME ZONE v_tz
         END,
-        v_uid, false, v_admin_id
+        CASE WHEN v_i = 3 THEN v_primary_staff_id ELSE v_uid END,
+        false, v_admin_id
       );
     ELSE
       INSERT INTO public.tasks (
@@ -1077,9 +1338,137 @@ BEGIN
       true, v_now - interval '2 days', v_admin_id, v_admin_id);
   v_tasks_created := v_tasks_created + 2;
 
+  -- --------------------------------------------------------------------------
+  -- 6. Historical Finalized Payroll Run (v_today - 18 .. v_today - 14)
+  --    Inserted LAST so all logs/overrides/adjustments exist before the
+  --    trg_guard_finalized_* triggers lock that period. Computes snapshots
+  --    directly without calling finalize_payroll_run() because auth.uid() is
+  --    NULL in the Supabase SQL Editor.
+  -- --------------------------------------------------------------------------
+  v_hist_start := v_today - 18;
+  v_hist_end := v_today - 14;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.payroll_runs r
+    WHERE daterange(r.period_start, r.period_end, '[]') && daterange(v_hist_start, v_hist_end, '[]')
+  ) THEN
+    SELECT half_day_min_hours * 60.0, full_day_min_hours * 60.0
+    INTO v_half_mins, v_full_mins
+    FROM public.studio_settings
+    WHERE id = 1;
+
+    v_half_mins := COALESCE(v_half_mins, 180.0);
+    v_full_mins := COALESCE(v_full_mins, 360.0);
+
+    INSERT INTO public.payroll_runs (
+      period_start, period_end, status, notes, finalized_by, finalized_at
+    )
+    VALUES (
+      v_hist_start,
+      v_hist_end,
+      'finalized',
+      '[QA_SEED] Sample finalized historical cutoff',
+      v_admin_id,
+      v_now - interval '10 days'
+    )
+    RETURNING id INTO v_hist_run_id;
+
+    INSERT INTO public.payroll_run_items (
+      run_id, user_id, daily_rate_snapshot,
+      full_days_count, half_days_count, override_days_count,
+      paid_days_total, total_worked_hours,
+      base_pay, additions_total, deductions_total, net_estimated_pay
+    )
+    WITH log_agg AS (
+      SELECT
+        tl.user_id,
+        tl.work_date,
+        COALESCE(SUM(
+          GREATEST(0, (extract(epoch FROM (tl.clock_out - tl.clock_in)) / 60.0) - tl.break_mins)
+        ) FILTER (WHERE tl.clock_out IS NOT NULL), 0) AS total_mins
+      FROM public.time_logs tl
+      WHERE tl.work_date BETWEEN v_hist_start AND v_hist_end
+      GROUP BY tl.user_id, tl.work_date
+    ),
+    ov_rows AS (
+      SELECT ao.*
+      FROM public.attendance_overrides ao
+      WHERE ao.work_date BETWEEN v_hist_start AND v_hist_end
+        AND ao.is_active = true
+    ),
+    keys AS (
+      SELECT l.user_id, l.work_date FROM log_agg l
+      UNION
+      SELECT o.user_id, o.work_date FROM ov_rows o
+    ),
+    daily_summary AS (
+      SELECT
+        k.user_id,
+        round((COALESCE(l.total_mins, 0) / 60.0)::numeric, 2) AS worked_hours,
+        CASE
+          WHEN o.id IS NOT NULL THEN o.day_credit
+          WHEN COALESCE(l.total_mins, 0) >= v_full_mins THEN 1.00::numeric
+          WHEN COALESCE(l.total_mins, 0) >= v_half_mins THEN 0.50::numeric
+          ELSE 0.00::numeric
+        END AS day_credit,
+        COALESCE(o.multiplier, 1.00::numeric) AS multiplier,
+        (o.id IS NOT NULL) AS is_override
+      FROM keys k
+      LEFT JOIN log_agg l ON l.user_id = k.user_id AND l.work_date = k.work_date
+      LEFT JOIN ov_rows o ON o.user_id = k.user_id AND o.work_date = k.work_date
+    ),
+    att_by_user AS (
+      SELECT
+        a.user_id,
+        count(*) FILTER (WHERE NOT a.is_override AND a.day_credit >= 1.00)::int AS full_days_count,
+        count(*) FILTER (WHERE NOT a.is_override AND a.day_credit > 0 AND a.day_credit < 1.00)::int AS half_days_count,
+        count(*) FILTER (WHERE a.is_override)::int AS override_days_count,
+        COALESCE(SUM(a.day_credit * a.multiplier), 0)::numeric(6,2) AS paid_days_total,
+        COALESCE(SUM(a.worked_hours), 0)::numeric(6,2) AS total_worked_hours
+      FROM daily_summary a
+      GROUP BY a.user_id
+    ),
+    adj_by_user AS (
+      SELECT
+        pa.user_id,
+        COALESCE(SUM(pa.amount) FILTER (WHERE pa.type IN ('bonus', 'overtime', 'commission', 'holiday_premium', 'reimbursement')), 0)::numeric(10,2) AS additions_total,
+        COALESCE(SUM(pa.amount) FILTER (WHERE pa.type IN ('late_deduction', 'cash_advance', 'other_deduction')), 0)::numeric(10,2) AS deductions_total
+      FROM public.payroll_adjustments pa
+      WHERE pa.effective_date BETWEEN v_hist_start AND v_hist_end
+        AND pa.is_active = true
+      GROUP BY pa.user_id
+    ),
+    eligible_users AS (
+      SELECT p.id, p.daily_rate
+      FROM public.profiles p
+      WHERE p.is_active = true
+         OR p.id IN (SELECT user_id FROM att_by_user)
+         OR p.id IN (SELECT user_id FROM adj_by_user)
+    )
+    SELECT
+      v_hist_run_id,
+      u.id,
+      u.daily_rate,
+      COALESCE(au.full_days_count, 0),
+      COALESCE(au.half_days_count, 0),
+      COALESCE(au.override_days_count, 0),
+      COALESCE(au.paid_days_total, 0),
+      COALESCE(au.total_worked_hours, 0),
+      round(COALESCE(au.paid_days_total, 0) * u.daily_rate, 2),
+      COALESCE(aj.additions_total, 0),
+      COALESCE(aj.deductions_total, 0),
+      round(COALESCE(au.paid_days_total, 0) * u.daily_rate, 2) + COALESCE(aj.additions_total, 0) - COALESCE(aj.deductions_total, 0)
+    FROM eligible_users u
+    LEFT JOIN att_by_user au ON au.user_id = u.id
+    LEFT JOIN adj_by_user aj ON aj.user_id = u.id;
+
+    v_payroll_runs_created := 1;
+  END IF;
+
   RAISE NOTICE
-    '[QA_SEED] seed complete for studio_today = % (%) — orders: %, shifts: %, time_logs: %, overrides: %, tasks: % (active profiles: %)',
-    v_today, v_tz, v_orders_created, v_shifts_created, v_logs_created, v_overrides_created, v_tasks_created, v_user_count;
+    '[QA_SEED] seed complete for studio_today = % (%) — orders: %, linked_addon_orders: %, shifts: %, time_logs: %, overrides: %, payroll_adjustments: %, payroll_runs: %, tasks: % (active profiles: %)',
+    v_today, v_tz, v_orders_created, v_linked_addons_created, v_shifts_created, v_logs_created, v_overrides_created, v_adjustments_created, v_payroll_runs_created, v_tasks_created, v_user_count;
 END
 $$;
 

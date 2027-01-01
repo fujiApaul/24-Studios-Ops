@@ -129,22 +129,22 @@ Use this file to track progress from zero to launch. Work **one phase at a time*
 **Goal:** One clean board combining daily studio chores and POS shoot orders without cluttering mobile screens.
 
 ### Build Tasks (Open Fresh Antigravity Chat #4 — Attach `@docs/mockups/kanban.png`)
-- [ ] `[Antigravity]` Build Admin `TaskTemplatesDialog` (manage recurring daily routines & weekdays) and wire `Load Today's Routines` (`spawn_daily_tasks()`).
-- [ ] `[Antigravity]` Build `KanbanBoardPage`:
+- [x] `[Antigravity]` Build Admin `TaskTemplatesDialog` (manage recurring daily routines & weekdays) and wire `Load Today's Routines` (`spawn_daily_tasks()`).
+- [x] `[Antigravity]` Build `KanbanBoardPage`:
   - Three active columns (`To Do` -> `In Progress` -> `Ready / Review`)
   - Toggle between **By Employee** (swimlanes) and **By Status** (columns), powered by `get_staff_directory()`
   - Filters for Schedule (`Today + Overdue` / `Upcoming` / `All Active`), Type (`All` / `Daily & Ops` / `Shoots`), and Assignee
   - Shoot cards with `ORD-...`, backdrop color dots, print/perk summary, `[EDITING]` badge, 24h Drive SLA countdown, and one-tap `shoot_stage` stepper
   - Desktop `@dnd-kit` drag-and-drop + mobile `>= 44px` tap-to-move buttons (`Claim`, `Start`, `For Review`, `Done`)
-- [ ] `[Antigravity]` Build `TaskDialog` (Admin create/edit/assign/archive tasks) and `CompletedTasksLogPage` (paginated Done log + Daily Progress Strip).
-- [ ] `[Antigravity]` Build `Staff Today` (`src/features/today/`) combining `ClockCard`, today's shift, and assigned `Today + Overdue` tasks.
-- [ ] `[Manual]` Run `npm run build` and commit (`feat: phase 4 hybrid kanban and routines`).
+- [x] `[Antigravity]` Build `TaskDialog` (Admin create/edit/assign/archive tasks) and `CompletedTasksLogPage` (paginated Done log + Daily Progress Strip).
+- [x] `[Antigravity]` Build `Staff Today` (`src/features/today/`) combining `ClockCard`, today's shift, and assigned `Today + Overdue` tasks.
+- [x] `[Manual]` Run `npm run build` and commit (`feat: phase 4 hybrid kanban and routines`).
 
 **Green Light Check**
-- [ ] Clicking `Load Today's Routines` twice creates today's checklist once with zero duplicates.
-- [ ] Creating a POS order with `Create Kanban task` checked spawns a shoot card scheduled on `session_at` with a 24-hour `due_at` and full backdrop/print details.
-- [ ] Advancing a shoot card's stage to `Editing` automatically moves it into `In Progress`; completing a card moves it to `Completed Tasks` and updates the Daily Progress Strip.
-- [ ] As **Staff**, you can claim an `Unassigned` card and move your own cards, can see coworker names (never rates), and are blocked from moving a card assigned to someone else.
+- [x] Clicking `Load Today's Routines` twice creates today's checklist once with zero duplicates.
+- [x] Creating a POS order with `Create Kanban task` checked spawns a shoot card scheduled on `session_at` with a 24-hour `due_at` and full backdrop/print details.
+- [x] Advancing a shoot card's stage to `Editing` automatically moves it into `In Progress`; completing a card moves it to `Completed Tasks` and updates the Daily Progress Strip.
+- [x] As **Staff**, you can claim an `Unassigned` card and move your own cards, can see coworker names (never rates), and are blocked from moving a card assigned to someone else.
 
 ---
 

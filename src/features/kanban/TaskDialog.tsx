@@ -13,6 +13,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { toast } from "sonner";
+import { ConfirmActionDialog } from "@/components/ConfirmActionDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -159,12 +160,12 @@ function TaskDialogBody({
     buildInitialForm(task, defaultAssigneeId)
   );
   const [saving, setSaving] = useState(false);
-  const [archiving, setArchiving] = useState(false);
-  const [confirmArchive, setConfirmArchive] = useState(false);
+  const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false);
+  const [pendingCompleteShootConfirm, setPendingCompleteShootConfirm] =
+    useState(false);
   const [actionBusy, setActionBusy] = useState(false);
 
   const submitLockRef = useRef(false);
-  const archiveLockRef = useRef(false);
   const actionLockRef = useRef(false);
 
   const staffById = new Map(staffDirectory.map((s) => [s.id, s]));
@@ -180,6 +181,105 @@ function TaskDialogBody({
   const isMine = task !== null && currentUserId !== null && task.assignee_id === currentUserId;
   const isDone = task?.status === "done";
   const sla = isShoot && task ? computeSlaInfo(task.due_at, nowMs, task.completed_at) : null;
+
+  const executeSave = async (throwOnError = false) => {
+    if (!isAdmin || submitLockRef.current) return;
+    if (!isOnline) {
+      const msg = "You are offline. Reconnect before saving tasks.";
+      if (throwOnError) throw new Error(msg);
+      toast.error(msg);
+      return;
+    }
+
+    const title = form.title.trim();
+    const assigneeId =
+      form.assigneeId === "unassigned" ? null : form.assigneeId;
+    const dueAtIso = form.dueAtLocal.trim()
+      ? studioDateTimeLocalToIso(form.dueAtLocal)
+      : null;
+
+    submitLockRef.current = true;
+    setSaving(true);
+    try {
+      if (isCreateMode) {
+        if (!user?.id) {
+          const msg = "Not signed in.";
+          if (throwOnError) throw new Error(msg);
+          toast.error(msg);
+          return;
+        }
+
+        const { error } = await supabase.from("tasks").insert({
+          title,
+          description: form.description.trim() || null,
+          task_type: form.taskType,
+          shoot_stage: null,
+          priority: form.priority,
+          assignee_id: assigneeId,
+          scheduled_date: form.scheduledDate,
+          due_at: dueAtIso,
+          status: form.status === "done" ? "todo" : form.status,
+          created_by: user.id,
+        });
+
+        if (error) {
+          const msg = formatKanbanError(error);
+          if (throwOnError) throw new Error(msg);
+          toast.error(msg);
+          return;
+        }
+
+        toast.success("Task added to board.");
+      } else if (task) {
+        const { error: updateErr } = await supabase
+          .from("tasks")
+          .update({
+            title,
+            description: form.description.trim() || null,
+            task_type: isShoot ? "shoot" : form.taskType,
+            priority: form.priority,
+            assignee_id: assigneeId,
+            scheduled_date: form.scheduledDate,
+            due_at: dueAtIso,
+          })
+          .eq("id", task.id);
+
+        if (updateErr) {
+          const msg = formatKanbanError(updateErr);
+          if (throwOnError) throw new Error(msg);
+          toast.error(msg);
+          return;
+        }
+
+        const statusChanged = form.status !== task.status;
+        const stageChanged = isShoot && form.shootStage !== task.shoot_stage;
+
+        if (statusChanged || stageChanged) {
+          const { error: moveErr } = await supabase.rpc("move_task_status", {
+            p_task_id: task.id,
+            p_status: form.status,
+            p_shoot_stage: isShoot && stageChanged ? form.shootStage : undefined,
+          });
+
+          if (moveErr) {
+            await onSaved();
+            const msg = formatKanbanError(moveErr);
+            if (throwOnError) throw new Error(msg);
+            toast.error(msg);
+            return;
+          }
+        }
+
+        toast.success("Task updated.");
+      }
+
+      await onSaved();
+      onOpenChange(false);
+    } finally {
+      submitLockRef.current = false;
+      setSaving(false);
+    }
+  };
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -199,115 +299,37 @@ function TaskDialogBody({
       return;
     }
 
-    const assigneeId =
-      form.assigneeId === "unassigned" ? null : form.assigneeId;
-    const dueAtIso = form.dueAtLocal.trim()
-      ? studioDateTimeLocalToIso(form.dueAtLocal)
-      : null;
-
-    submitLockRef.current = true;
-    setSaving(true);
-    try {
-      if (isCreateMode) {
-        if (!user?.id) {
-          toast.error("Not signed in.");
-          return;
-        }
-
-        const { error } = await supabase.from("tasks").insert({
-          title,
-          description: form.description.trim() || null,
-          task_type: form.taskType,
-          shoot_stage: null,
-          priority: form.priority,
-          assignee_id: assigneeId,
-          scheduled_date: form.scheduledDate,
-          due_at: dueAtIso,
-          status: form.status === "done" ? "todo" : form.status,
-          created_by: user.id,
-        });
-
-        if (error) {
-          toast.error(formatKanbanError(error));
-          return;
-        }
-
-        toast.success("Task added to board.");
-      } else if (task) {
-        // 1. Update editable metadata fields
-        const { error: updateErr } = await supabase
-          .from("tasks")
-          .update({
-            title,
-            description: form.description.trim() || null,
-            task_type: isShoot ? "shoot" : form.taskType,
-            priority: form.priority,
-            assignee_id: assigneeId,
-            scheduled_date: form.scheduledDate,
-            due_at: dueAtIso,
-          })
-          .eq("id", task.id);
-
-        if (updateErr) {
-          toast.error(formatKanbanError(updateErr));
-          return;
-        }
-
-        // 2. Route status / shoot_stage changes through authoritative RPC
-        const statusChanged = form.status !== task.status;
-        const stageChanged = isShoot && form.shootStage !== task.shoot_stage;
-
-        if (statusChanged || stageChanged) {
-          const { error: moveErr } = await supabase.rpc("move_task_status", {
-            p_task_id: task.id,
-            p_status: form.status,
-            p_shoot_stage: isShoot && stageChanged ? form.shootStage : undefined,
-          });
-
-          if (moveErr) {
-            toast.error(formatKanbanError(moveErr));
-            await onSaved();
-            return;
-          }
-        }
-
-        toast.success("Task updated.");
-      }
-
-      await onSaved();
-      onOpenChange(false);
-    } finally {
-      submitLockRef.current = false;
-      setSaving(false);
-    }
-  };
-
-  const handleArchive = async () => {
-    if (!task || !isAdmin || archiveLockRef.current) return;
-    if (!isOnline) {
-      toast.error("You are offline. Reconnect before archiving tasks.");
+    if (
+      !isCreateMode &&
+      task &&
+      isShoot &&
+      task.status !== "done" &&
+      form.status === "done"
+    ) {
+      setPendingCompleteShootConfirm(true);
       return;
     }
 
-    archiveLockRef.current = true;
-    setArchiving(true);
-    try {
-      const { error } = await supabase.rpc("archive_task", {
-        p_task_id: task.id,
-      });
+    await executeSave(false);
+  };
 
-      if (error) {
-        toast.error(formatKanbanError(error));
-        return;
-      }
-
-      toast.success("Task archived.");
-      await onSaved();
-      onOpenChange(false);
-    } finally {
-      archiveLockRef.current = false;
-      setArchiving(false);
+  const handleConfirmArchive = async () => {
+    if (!task || !isAdmin) return;
+    if (!isOnline) {
+      throw new Error("You are offline. Reconnect before archiving tasks.");
     }
+
+    const { error } = await supabase.rpc("archive_task", {
+      p_task_id: task.id,
+    });
+
+    if (error) {
+      throw new Error(formatKanbanError(error));
+    }
+
+    toast.success("Task archived.");
+    await onSaved();
+    onOpenChange(false);
   };
 
   const runStaffAction = async (fn: () => Promise<void>, closeAfter = false) => {
@@ -736,54 +758,17 @@ function TaskDialogBody({
 
               {!isCreateMode && task && (
                 <div className="border-t border-[#E5E5E3] pt-3">
-                  {confirmArchive ? (
-                    <div className="flex flex-col gap-2 rounded-md border border-status-danger-border bg-status-danger-subtle p-3 sm:flex-row sm:items-center sm:justify-between">
-                      <p className="text-xs font-medium text-status-danger">
-                        Archive this task? It will be hidden from the active board and logs.
-                      </p>
-                      <div className="flex shrink-0 items-center gap-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={archiving}
-                          onClick={() => setConfirmArchive(false)}
-                          className="min-h-9 rounded-md border-[#E5E5E3] bg-card text-xs"
-                        >
-                          Cancel
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="destructive"
-                          size="sm"
-                          disabled={archiving || !isOnline}
-                          onClick={() => void handleArchive()}
-                          className="min-h-9 rounded-md bg-destructive px-3 text-xs font-semibold text-white hover:bg-[#B91C1C]"
-                        >
-                          {archiving && (
-                            <Loader2
-                              className="size-3.5 animate-spin"
-                              strokeWidth={1.75}
-                              aria-hidden="true"
-                            />
-                          )}
-                          Confirm Archive
-                        </Button>
-                      </div>
-                    </div>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setConfirmArchive(true)}
-                      disabled={!isOnline}
-                      className="min-h-9 rounded-md px-2 text-xs font-medium text-destructive hover:bg-status-danger-subtle hover:text-destructive"
-                    >
-                      <Archive className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-                      Archive Task
-                    </Button>
-                  )}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setArchiveConfirmOpen(true)}
+                    disabled={!isOnline}
+                    className="min-h-10 rounded-md px-2 text-xs font-medium text-destructive hover:bg-status-danger-subtle hover:text-destructive"
+                  >
+                    <Archive className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                    Archive Task
+                  </Button>
                 </div>
               )}
             </form>
@@ -933,7 +918,7 @@ function TaskDialogBody({
                 type="button"
                 variant="outline"
                 onClick={() => onOpenChange(false)}
-                disabled={saving || archiving}
+                disabled={saving}
                 className="min-h-10 rounded-md border-[#E5E5E3] bg-card text-xs"
               >
                 Cancel
@@ -941,7 +926,7 @@ function TaskDialogBody({
               <Button
                 type="submit"
                 form="kanban-task-form"
-                disabled={saving || archiving || !isOnline}
+                disabled={saving || !isOnline}
                 className="min-h-10 rounded-md bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-[#75171A]"
               >
                 {saving && (
@@ -956,9 +941,7 @@ function TaskDialogBody({
                 <Button
                   type="button"
                   disabled={!isOnline || actionBusy}
-                  onClick={() =>
-                    void runStaffAction(() => onClaim(task), true)
-                  }
+                  onClick={() => void runStaffAction(() => onClaim(task))}
                   className="min-h-11 rounded-md bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-[#75171A]"
                 >
                   <UserPlus className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
@@ -999,7 +982,10 @@ function TaskDialogBody({
                       type="button"
                       disabled={!isOnline || actionBusy}
                       onClick={() =>
-                        void runStaffAction(() => onMoveStatus(task, "done"), true)
+                        void runStaffAction(
+                          () => onMoveStatus(task, "done"),
+                          !isShoot
+                        )
                       }
                       className="min-h-11 rounded-md bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-[#75171A]"
                     >
@@ -1036,6 +1022,82 @@ function TaskDialogBody({
             </div>
           )}
         </DialogFooter>
+
+        <ConfirmActionDialog
+          open={archiveConfirmOpen && task !== null}
+          onOpenChange={setArchiveConfirmOpen}
+          title="Archive Task"
+          confirmLabel="Archive Task"
+          tone="destructive"
+          onConfirm={handleConfirmArchive}
+          description={
+            task ? (
+              <>
+                <div className="rounded-md border border-[#E5E5E3] bg-[#F8F8F7] px-3 py-2 text-xs text-foreground">
+                  {task.task_type === "shoot" && task.shootMeta ? (
+                    <p className="font-semibold">
+                      <span className="font-mono tabular-nums">
+                        {task.shootMeta.orderNo}
+                      </span>{" "}
+                      — {task.shootMeta.customerName}
+                    </p>
+                  ) : null}
+                  <p
+                    className={cn(
+                      "font-medium",
+                      task.task_type === "shoot" && task.shootMeta
+                        ? "mt-0.5 text-muted-foreground"
+                        : "font-semibold"
+                    )}
+                  >
+                    {task.title}
+                  </p>
+                </div>
+                <p>
+                  This hides the task from the active board and completed logs.
+                </p>
+              </>
+            ) : null
+          }
+        />
+
+        <ConfirmActionDialog
+          open={pendingCompleteShootConfirm && task !== null}
+          onOpenChange={setPendingCompleteShootConfirm}
+          title="Complete Shoot Task"
+          confirmLabel="Mark Shoot Done"
+          tone="primary"
+          onConfirm={() => executeSave(true)}
+          description={
+            task ? (
+              <>
+                <div className="rounded-md border border-[#E5E5E3] bg-[#F8F8F7] px-3 py-2 text-xs text-foreground">
+                  {task.shootMeta ? (
+                    <>
+                      <p className="font-semibold">
+                        <span className="font-mono tabular-nums">
+                          {task.shootMeta.orderNo}
+                        </span>{" "}
+                        — {task.shootMeta.customerName}
+                      </p>
+                      {task.shootMeta.packageName && (
+                        <p className="mt-0.5 text-muted-foreground">
+                          {task.shootMeta.packageName}
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <p className="font-semibold">{task.title}</p>
+                  )}
+                </div>
+                <p>
+                  Marking this shoot Done moves it to Completed Tasks and locks
+                  in its delivery SLA turnaround time.
+                </p>
+              </>
+            ) : null
+          }
+        />
     </>
   );
 }

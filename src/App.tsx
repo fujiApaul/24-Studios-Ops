@@ -15,11 +15,16 @@ import { ShiftsPage } from "@/features/attendance/ShiftsPage";
 import { AuthProvider } from "@/features/auth/AuthProvider";
 import { LoginPage } from "@/features/auth/LoginPage";
 import { PendingActivationPage } from "@/features/auth/PendingActivationPage";
+import { DashboardPage } from "@/features/dashboard/DashboardPage";
 import { CompletedTasksLogPage } from "@/features/kanban/CompletedTasksLogPage";
 import { KanbanBoardPage } from "@/features/kanban/KanbanBoardPage";
+import { MyPayslipsPage } from "@/features/payroll/MyPayslipsPage";
+import { PayrollPreviewPage } from "@/features/payroll/PayrollPreviewPage";
 import { CatalogAdminPage } from "@/features/pos/CatalogAdminPage";
 import { PosPage } from "@/features/pos/PosPage";
 import { PromosAdminPage } from "@/features/pos/PromosAdminPage";
+import { SettingsPage } from "@/features/settings/SettingsPage";
+import { StaffPage } from "@/features/staff/StaffPage";
 import { StaffTodayPage } from "@/features/today/StaffTodayPage";
 
 export function App() {
@@ -51,7 +56,9 @@ export function App() {
 
               {APP_ROUTES.map((route) => {
                 const pageElement =
-                  route.path === "/pos" ? (
+                  route.path === "/dashboard" ? (
+                    <DashboardPage />
+                  ) : route.path === "/pos" ? (
                     <PosPage />
                   ) : route.path === "/catalog" ? (
                     <CatalogAdminPage />
@@ -61,8 +68,16 @@ export function App() {
                     <AttendancePage />
                   ) : route.path === "/shifts" ? (
                     <ShiftsPage />
+                  ) : route.path === "/payroll" ? (
+                    <PayrollPreviewPage />
+                  ) : route.path === "/payslips" ? (
+                    <MyPayslipsPage />
                   ) : route.path === "/kanban" ? (
                     <KanbanBoardPage />
+                  ) : route.path === "/admin/staff" ? (
+                    <StaffPage />
+                  ) : route.path === "/admin/settings" ? (
+                    <SettingsPage />
                   ) : route.path === "/today" ? (
                     <StaffTodayPage />
                   ) : (
@@ -81,6 +96,16 @@ export function App() {
                   />
                 );
               })}
+
+              <Route
+                path="/staff"
+                element={<Navigate to="/admin/staff" replace />}
+              />
+
+              <Route
+                path="/settings"
+                element={<Navigate to="/admin/settings" replace />}
+              />
 
               <Route
                 path="/kanban/completed"

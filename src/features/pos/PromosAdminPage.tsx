@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Pencil, Plus, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
+import { ConfirmActionDialog } from "@/components/ConfirmActionDialog";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,6 +25,7 @@ import {
   type PromotionRow,
 } from "@/features/pos/types";
 import { formatDateWindow, formatPrice } from "@/lib/format";
+import { useOnlineStatus } from "@/lib/offline";
 import { supabase } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 
@@ -41,6 +43,7 @@ function formatPromoReward(promo: PromotionRow): string {
 }
 
 export function PromosAdminPage() {
+  const isOnline = useOnlineStatus();
   const [promos, setPromos] = useState<PromotionRow[]>([]);
   const [packages, setPackages] = useState<PackageRow[]>([]);
   const [redemptionCounts, setRedemptionCounts] = useState<Map<string, number>>(
@@ -52,6 +55,9 @@ export function PromosAdminPage() {
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [showInactive, setShowInactive] = useState(false);
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
+  const toggleLockRef = useRef<Set<string>>(new Set());
+  const [pendingDeactivate, setPendingDeactivate] =
+    useState<PromotionRow | null>(null);
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingPromo, setEditingPromo] = useState<PromotionRow | null>(null);
@@ -110,8 +116,20 @@ export function PromosAdminPage() {
     return map;
   }, [packages]);
 
-  const handleToggleActive = async (promo: PromotionRow) => {
-    const nextValue = !promo.is_active;
+  const executeSetActive = async (
+    promo: PromotionRow,
+    nextValue: boolean,
+    throwOnError = false
+  ) => {
+    if (toggleLockRef.current.has(promo.id)) return;
+    if (!isOnline) {
+      const msg = "You are offline. Reconnect before updating promotions.";
+      if (throwOnError) throw new Error(msg);
+      toast.error(msg);
+      return;
+    }
+
+    toggleLockRef.current.add(promo.id);
     setBusyIds((prev) => new Set(prev).add(promo.id));
     try {
       const { error: updateError } = await supabase
@@ -119,7 +137,9 @@ export function PromosAdminPage() {
         .update({ is_active: nextValue })
         .eq("id", promo.id);
       if (updateError) {
-        toast.error(`Failed to update promotion: ${updateError.message}`);
+        const msg = `Failed to update promotion: ${updateError.message}`;
+        if (throwOnError) throw new Error(msg);
+        toast.error(msg);
         return;
       }
       setPromos((prev) =>
@@ -131,12 +151,21 @@ export function PromosAdminPage() {
         `${promo.name} ${nextValue ? "activated" : "deactivated"}.`
       );
     } finally {
+      toggleLockRef.current.delete(promo.id);
       setBusyIds((prev) => {
         const next = new Set(prev);
         next.delete(promo.id);
         return next;
       });
     }
+  };
+
+  const handleToggleActive = async (promo: PromotionRow) => {
+    if (promo.is_active) {
+      setPendingDeactivate(promo);
+      return;
+    }
+    await executeSetActive(promo, true);
   };
 
   const filteredPromos = useMemo(() => {
@@ -500,6 +529,42 @@ export function PromosAdminPage() {
         editingPromo={editingPromo}
         packages={packages}
         onSaved={loadPromos}
+      />
+
+      <ConfirmActionDialog
+        open={pendingDeactivate !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDeactivate(null);
+        }}
+        title="Deactivate Promotion"
+        confirmLabel="Deactivate"
+        tone="destructive"
+        onConfirm={async () => {
+          if (!pendingDeactivate) return;
+          await executeSetActive(pendingDeactivate, false, true);
+        }}
+        description={
+          pendingDeactivate ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2 rounded-md border border-[#E5E5E3] bg-[#F8F8F7] px-3 py-2 text-xs text-foreground">
+                <span className="font-semibold">{pendingDeactivate.name}</span>
+                {pendingDeactivate.code && (
+                  <Badge
+                    variant="outline"
+                    className="rounded-md border-[#E5E5E3] bg-card px-1.5 py-0 font-mono text-[10px] font-semibold text-foreground"
+                  >
+                    {pendingDeactivate.code}
+                  </Badge>
+                )}
+              </div>
+              <p>
+                Deactivating this promotion will immediately hide it from
+                front-desk POS checkout. Existing redemptions remain recorded
+                and you can reactivate it anytime.
+              </p>
+            </>
+          ) : null
+        }
       />
     </div>
   );

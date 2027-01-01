@@ -9,6 +9,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { toast } from "sonner";
+import { ConfirmActionDialog } from "@/components/ConfirmActionDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -31,6 +32,7 @@ import { useAuth } from "@/hooks/useAuth";
 import {
   formatElapsedTimer,
   formatHours,
+  formatMinutesAsDuration,
   formatStudioDate,
   formatStudioTime,
   getStudioToday,
@@ -70,6 +72,9 @@ export function ClockCard({
   const [breakMinsInput, setBreakMinsInput] = useState("0");
   const [priorCloseBreakInput, setPriorCloseBreakInput] = useState("0");
   const [priorCloseOpen, setPriorCloseOpen] = useState(false);
+  const [clockConfirmMode, setClockConfirmMode] = useState<"in" | "out" | null>(
+    null
+  );
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -175,12 +180,12 @@ export function ClockCard({
   const openLog = snapshot.openLog;
 
   useEffect(() => {
-    if (!openLog) return;
+    if (!openLog && clockConfirmMode === null) return;
     const interval = window.setInterval(() => {
       setNowMs(Date.now());
     }, 1000);
     return () => window.clearInterval(interval);
-  }, [openLog]);
+  }, [openLog, clockConfirmMode]);
 
   const studioToday = getStudioToday();
   const isPriorDateOpen = Boolean(openLog && openLog.work_date < studioToday);
@@ -205,11 +210,35 @@ export function ClockCard({
 
   const todayClosedHours = todayClosedMinutes / 60;
 
-  const handleClockIn = async () => {
-    if (!userId || submittingRef.current) return;
+  const handleRequestClockIn = () => {
     if (!isOnline) {
       toast.error("You are offline. Reconnect before clocking in.");
       return;
+    }
+    setNowMs(Date.now());
+    setClockConfirmMode("in");
+  };
+
+  const handleRequestClockOut = () => {
+    if (!isOnline) {
+      toast.error("You are offline. Reconnect before clocking out.");
+      return;
+    }
+    const parsedBreak = Number(
+      breakMinsInput.trim() === "" ? "0" : breakMinsInput
+    );
+    if (!Number.isInteger(parsedBreak) || parsedBreak < 0) {
+      toast.error("Break minutes must be a whole number (0 or greater).");
+      return;
+    }
+    setNowMs(Date.now());
+    setClockConfirmMode("out");
+  };
+
+  const handleConfirmClockIn = async () => {
+    if (!userId || submittingRef.current) return;
+    if (!isOnline) {
+      throw new Error("You are offline. Reconnect before clocking in.");
     }
 
     submittingRef.current = true;
@@ -221,23 +250,66 @@ export function ClockCard({
       });
 
       if (error) {
-        toast.error(formatAttendanceRpcError(error));
         await fetchClockState(userId);
-        return;
+        throw new Error(formatAttendanceRpcError(error));
       }
 
       toast.success("Clocked in. Shift timer started.");
       setBreakMinsInput("0");
       await fetchClockState(userId);
       await onClockChange?.();
-    } catch {
-      toast.error("Unable to clock in right now. Please try again.");
-      await fetchClockState(userId);
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
     }
   };
+
+  const handleConfirmClockOut = async () => {
+    if (!userId || submittingRef.current) return;
+    if (!isOnline) {
+      throw new Error("You are offline. Reconnect before clocking out.");
+    }
+
+    const parsedBreak = Number(
+      breakMinsInput.trim() === "" ? "0" : breakMinsInput
+    );
+    if (!Number.isInteger(parsedBreak) || parsedBreak < 0) {
+      throw new Error("Break minutes must be a whole number (0 or greater).");
+    }
+
+    submittingRef.current = true;
+    setSubmitting(true);
+
+    try {
+      const { error } = await supabase.rpc("clock_out", {
+        p_break_mins: parsedBreak,
+      });
+
+      if (error) {
+        await fetchClockState(userId);
+        throw new Error(formatAttendanceRpcError(error));
+      }
+
+      toast.success("Clocked out. Worked hours saved.");
+      setBreakMinsInput("0");
+      setPriorCloseBreakInput("0");
+      await fetchClockState(userId);
+      await onClockChange?.();
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  const parsedBreakMins = Number(
+    breakMinsInput.trim() === "" ? "0" : breakMinsInput
+  );
+  const validBreakMins =
+    Number.isInteger(parsedBreakMins) && parsedBreakMins > 0
+      ? parsedBreakMins
+      : 0;
+  const liveManilaTime = formatStudioTime(new Date(nowMs).toISOString());
+  const elapsedMinutes = Math.floor(elapsedSeconds / 60);
 
   const handleClockOut = async (rawBreakValue: string): Promise<boolean> => {
     if (!userId || submittingRef.current) return false;
@@ -468,7 +540,7 @@ export function ClockCard({
               ) : (
                 <Button
                   type="button"
-                  onClick={() => void handleClockOut(breakMinsInput)}
+                  onClick={handleRequestClockOut}
                   disabled={submitting || !isOnline}
                   className="min-h-11 w-full rounded-md bg-primary px-6 text-sm font-semibold text-primary-foreground hover:bg-[#75171A] sm:w-auto"
                 >
@@ -483,7 +555,7 @@ export function ClockCard({
             ) : (
               <Button
                 type="button"
-                onClick={() => void handleClockIn()}
+                onClick={handleRequestClockIn}
                 disabled={loading || submitting || !isOnline}
                 className="min-h-11 w-full rounded-md bg-primary px-6 text-sm font-semibold text-primary-foreground hover:bg-[#75171A] sm:w-auto"
               >
@@ -498,6 +570,64 @@ export function ClockCard({
           </div>
         </div>
       </Card>
+
+      <ConfirmActionDialog
+        open={clockConfirmMode === "in"}
+        onOpenChange={(open) => {
+          if (!open) setClockConfirmMode(null);
+        }}
+        title="Clock In"
+        confirmLabel="Confirm Clock In"
+        tone="primary"
+        onConfirm={handleConfirmClockIn}
+        description={
+          <>
+            <p>
+              Clock in now at{" "}
+              <span className="font-semibold text-foreground tabular-nums">
+                {liveManilaTime} PHT
+              </span>
+              ?
+            </p>
+            <p className="text-xs text-muted-foreground">
+              The exact timestamp is recorded by the studio server in
+              Asia/Manila time.
+            </p>
+          </>
+        }
+      />
+
+      <ConfirmActionDialog
+        open={clockConfirmMode === "out" && openLog !== null}
+        onOpenChange={(open) => {
+          if (!open) setClockConfirmMode(null);
+        }}
+        title="Clock Out"
+        confirmLabel="Confirm Clock Out"
+        tone="primary"
+        onConfirm={handleConfirmClockOut}
+        description={
+          openLog ? (
+            <>
+              <p>
+                Clock out at{" "}
+                <span className="font-semibold text-foreground tabular-nums">
+                  {liveManilaTime} PHT
+                </span>
+                ?
+              </p>
+              <div className="rounded-md border border-[#E5E5E3] bg-[#F8F8F7] px-3 py-2 text-xs text-foreground tabular-nums">
+                Started {formatStudioTime(openLog.clock_in)} · Elapsed{" "}
+                {formatMinutesAsDuration(elapsedMinutes)}
+                {validBreakMins > 0 ? ` · Break ${validBreakMins}m` : ""}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Closing a shift requires an Admin to edit clock times later.
+              </p>
+            </>
+          ) : null
+        }
+      />
 
       <Dialog open={priorCloseOpen} onOpenChange={setPriorCloseOpen}>
         <DialogContent className="rounded-md border border-[#E5E5E3] bg-card shadow-xs sm:max-w-md">
