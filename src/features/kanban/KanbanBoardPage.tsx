@@ -5,9 +5,12 @@ import {
   DragOverlay,
   KeyboardSensor,
   PointerSensor,
+  closestCorners,
+  pointerWithin,
   useDroppable,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
@@ -45,6 +48,7 @@ import { TaskTemplatesDialog } from "@/features/kanban/TaskTemplatesDialog";
 import {
   ACTIVE_COLUMNS,
   compareTasksForDisplay,
+  compareTasksShootsFirst,
   formatKanbanError,
   getShootStageMeta,
   getStaffInitials,
@@ -64,6 +68,12 @@ import { useAuth } from "@/hooks/useAuth";
 import { useOnlineStatus } from "@/lib/offline";
 import { supabase, type StaffDirectoryEntry } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
+
+const boardCollisionDetection: CollisionDetection = (args) => {
+  const pointerHits = pointerWithin(args);
+  if (pointerHits.length > 0) return pointerHits;
+  return closestCorners(args);
+};
 
 interface DropTargetData {
   kind: "col" | "lane";
@@ -161,6 +171,7 @@ export function KanbanBoardPage() {
 
   const spawnLockRef = useRef(false);
   const taskLockRef = useRef<Set<string>>(new Set());
+  const lastDragEndAtRef = useRef<number>(0);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -517,10 +528,12 @@ export function KanbanBoardPage() {
   };
 
   const handleDragStart = (event: DragStartEvent) => {
+    window.getSelection()?.removeAllRanges();
     setActiveDragTaskId(String(event.active.id));
   };
 
   const handleDragEnd = async (event: DragEndEvent) => {
+    lastDragEndAtRef.current = Date.now();
     setActiveDragTaskId(null);
     if (!event.over) return;
     if (!isOnline) {
@@ -698,6 +711,7 @@ export function KanbanBoardPage() {
   };
 
   const openTaskDetails = (task: EnrichedTask) => {
+    if (Date.now() - lastDragEndAtRef.current < 180) return;
     setSelectedTask(task);
     setNewTaskDefaultAssignee(null);
     setTaskDialogOpen(true);
@@ -966,9 +980,13 @@ export function KanbanBoardPage() {
       ) : (
         <DndContext
           sensors={sensors}
+          collisionDetection={boardCollisionDetection}
           onDragStart={handleDragStart}
           onDragEnd={(event) => void handleDragEnd(event)}
-          onDragCancel={() => setActiveDragTaskId(null)}
+          onDragCancel={() => {
+            lastDragEndAtRef.current = Date.now();
+            setActiveDragTaskId(null);
+          }}
         >
           {viewMode === "status" ? (
             <div className="overflow-x-auto pb-2">
@@ -998,30 +1016,55 @@ export function KanbanBoardPage() {
                         </div>
                       ) : (
                         <div className="flex flex-col gap-2">
-                          {colTasks.map((task) => (
-                            <TaskCard
-                              key={task.id}
-                              task={task}
-                              assignee={
-                                task.assignee_id
-                                  ? (staffById.get(task.assignee_id) ?? null)
-                                  : null
-                              }
-                              currentUserId={currentUserId}
-                              isAdmin={isAdmin}
-                              isOnline={isOnline}
-                              nowMs={nowMs}
-                              studioToday={studioToday}
-                              busy={busyTaskIds.has(task.id)}
-                              draggable
-                              onSelect={openTaskDetails}
-                              onClaim={(t) => void handleClaimTask(t)}
-                              onMoveStatus={(t, st) => void handleMoveStatus(t, st)}
-                              onAdvanceShootStage={(t, sg) =>
-                                void handleAdvanceShootStage(t, sg)
-                              }
-                            />
-                          ))}
+                          {(() => {
+                            const orderedTasks =
+                              typeFilter === "all"
+                                ? [...colTasks].sort(compareTasksShootsFirst)
+                                : colTasks;
+                            const firstDailyIdx =
+                              typeFilter === "all"
+                                ? orderedTasks.findIndex(
+                                    (t) => t.task_type !== "shoot"
+                                  )
+                                : -1;
+                            const showDivider = firstDailyIdx > 0;
+
+                            return orderedTasks.map((task, idx) => (
+                              <div key={task.id} className="contents">
+                                {showDivider && idx === firstDailyIdx && (
+                                  <div className="flex items-center gap-2 pt-1 pb-0.5">
+                                    <span className="h-px flex-1 bg-[#E5E5E3]" />
+                                    <span className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+                                      Daily & Ops
+                                    </span>
+                                    <span className="h-px flex-1 bg-[#E5E5E3]" />
+                                  </div>
+                                )}
+                                <TaskCard
+                                  task={task}
+                                  assignee={
+                                    task.assignee_id
+                                      ? (staffById.get(task.assignee_id) ?? null)
+                                      : null
+                                  }
+                                  currentUserId={currentUserId}
+                                  isAdmin={isAdmin}
+                                  isOnline={isOnline}
+                                  nowMs={nowMs}
+                                  studioToday={studioToday}
+                                  busy={busyTaskIds.has(task.id)}
+                                  draggable
+                                  hideTodayPill={scheduleFilter === "today_overdue"}
+                                  onSelect={openTaskDetails}
+                                  onClaim={(t) => void handleClaimTask(t)}
+                                  onMoveStatus={(t, st) => void handleMoveStatus(t, st)}
+                                  onAdvanceShootStage={(t, sg) =>
+                                    void handleAdvanceShootStage(t, sg)
+                                  }
+                                />
+                              </div>
+                            ));
+                          })()}
                         </div>
                       )}
                     </DroppableCell>
@@ -1184,6 +1227,7 @@ export function KanbanBoardPage() {
                                       studioToday={studioToday}
                                       busy={busyTaskIds.has(task.id)}
                                       draggable
+                                      hideTodayPill={scheduleFilter === "today_overdue"}
                                       onSelect={openTaskDetails}
                                       onClaim={(t) => void handleClaimTask(t)}
                                       onMoveStatus={(t, st) =>
@@ -1207,7 +1251,7 @@ export function KanbanBoardPage() {
             </div>
           )}
 
-          <DragOverlay>
+          <DragOverlay zIndex={60} className="pointer-events-none">
             {activeDragTask ? (
               <div className="w-[290px]">
                 <TaskCard

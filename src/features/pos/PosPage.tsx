@@ -6,6 +6,7 @@ import {
   ChevronUp,
   Gift,
   Info,
+  Link2,
   Loader2,
   Minus,
   Plus,
@@ -25,6 +26,11 @@ import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
@@ -53,6 +59,7 @@ import {
   type BackdropRow,
   type BackdropStatus,
   type BookingType,
+  type LinkablePosOrder,
   type OrderWithRelations,
   type PackageRow,
   type PaymentMethod,
@@ -62,6 +69,7 @@ import { useAuth } from "@/hooks/useAuth";
 import {
   formatCurrency,
   formatPrice,
+  formatStudioTime,
   getStudioToday,
   isWithinDateWindow,
   studioDateTimeLocalToIso,
@@ -123,8 +131,18 @@ export function PosPage() {
   const [addonCategoryTab, setAddonCategoryTab] =
     useState<string>("photo_session");
   const [policyExpanded, setPolicyExpanded] = useState(false);
-  const [notesPanelOpen, setNotesPanelOpen] = useState(false);
+  const [showOrderNote, setShowOrderNote] = useState(false);
+  const [showVoucherRef, setShowVoucherRef] = useState(false);
+  const [showManualDiscount, setShowManualDiscount] = useState(false);
   const [backdropStockDialogOpen, setBackdropStockDialogOpen] = useState(false);
+
+  // Linked mid-shoot add-on order state
+  const [linkedParentOrder, setLinkedParentOrder] =
+    useState<LinkablePosOrder | null>(null);
+  const [linkPopoverOpen, setLinkPopoverOpen] = useState(false);
+  const [linkSearch, setLinkSearch] = useState("");
+  const [linkableOrders, setLinkableOrders] = useState<LinkablePosOrder[]>([]);
+  const [loadingLinkable, setLoadingLinkable] = useState(false);
 
   // Cart & order state
   const [bookingType, setBookingType] = useState<BookingType>("walk_in");
@@ -174,6 +192,39 @@ export function PosPage() {
     }
     setActivePromotions(data ?? []);
   }, []);
+
+  const loadLinkableOrders = useCallback(async () => {
+    setLoadingLinkable(true);
+    try {
+      const { data, error } = await supabase.rpc("get_linkable_pos_orders");
+      if (error) {
+        toast.error(`Failed to load linkable orders: ${error.message}`);
+        return;
+      }
+      setLinkableOrders(data ?? []);
+    } finally {
+      setLoadingLinkable(false);
+    }
+  }, []);
+
+  const filteredLinkableOrders = useMemo(() => {
+    const q = linkSearch.trim().toLowerCase();
+    if (!q) return linkableOrders;
+    return linkableOrders.filter(
+      (order) =>
+        order.order_no.toLowerCase().includes(q) ||
+        order.customer_name.toLowerCase().includes(q) ||
+        (order.package_name ?? "").toLowerCase().includes(q)
+    );
+  }, [linkableOrders, linkSearch]);
+
+  const voucherRefVisible =
+    showVoucherRef ||
+    voucherNotes.trim().length > 0 ||
+    manualFreebiePromoIds.length > 0;
+  const orderNoteVisible = showOrderNote || orderNotes.trim().length > 0;
+  const manualDiscountVisible =
+    isAdmin && (showManualDiscount || manualDiscountInput.trim().length > 0);
 
   const refreshOrders = useCallback(async () => {
     setLoadingOrders(true);
@@ -385,13 +436,17 @@ export function PosPage() {
     [backdrops]
   );
 
-  // Multi-backdrop validation matching create_pos_order exactly
+  // Multi-backdrop validation matching create_pos_order across all 3 modes
   const backdropRequirement = useMemo(() => {
     const selectedBds = selectedBackdropIds
       .map((id) => backdropById.get(id))
       .filter((b): b is BackdropRow => b !== undefined);
 
-    const req = computeExtraBackdropsNeeded(selectedPackage, selectedBds);
+    const req = computeExtraBackdropsNeeded(
+      selectedPackage,
+      selectedBds,
+      linkedParentOrder
+    );
     const currentExtraQty = extraBackdropAddon
       ? (cartAddons[extraBackdropAddon.id] ?? 0)
       : 0;
@@ -408,6 +463,7 @@ export function PosPage() {
   }, [
     selectedBackdropIds,
     selectedPackage,
+    linkedParentOrder,
     backdropById,
     extraBackdropAddon,
     cartAddons,
@@ -474,7 +530,18 @@ export function PosPage() {
     [activePromotions]
   );
 
+  const packageExemptFromPromos = Boolean(
+    selectedPackage && !selectedPackage.allow_promotions
+  );
+
+  const parentExemptFromPromos = Boolean(
+    linkedParentOrder && !linkedParentOrder.allow_promotions
+  );
+
+  const promosExempt = packageExemptFromPromos || parentExemptFromPromos;
+
   const selectedMonetaryPromo = useMemo(() => {
+    if (promosExempt) return null;
     const candidate =
       monetaryPromos.find((p) => p.id === selectedMonetaryPromoId) ?? null;
     if (!candidate) return null;
@@ -486,7 +553,7 @@ export function PosPage() {
       return null;
     }
     return candidate;
-  }, [monetaryPromos, selectedMonetaryPromoId, selectedPackage]);
+  }, [promosExempt, monetaryPromos, selectedMonetaryPromoId, selectedPackage]);
 
   const promoDiscountPreview = useMemo(() => {
     if (!selectedMonetaryPromo) return 0;
@@ -583,13 +650,9 @@ export function PosPage() {
   const isPaidBookingActive =
     bookingType === "booking" && effectivePaidPreview > 0;
 
-  const packageExemptFromPromos = Boolean(
-    selectedPackage && !selectedPackage.allow_promotions
-  );
-
   // Derive eligible attached freebie vouchers purely (manual + auto-attached early-bird)
   const effectiveFreebiePromoIds = useMemo(() => {
-    if (packageExemptFromPromos) return [];
+    if (promosExempt) return [];
 
     const next = new Set<string>();
 
@@ -614,7 +677,7 @@ export function PosPage() {
 
     return Array.from(next);
   }, [
-    packageExemptFromPromos,
+    promosExempt,
     manualFreebiePromoIds,
     freebiePromos,
     selectedPackage,
@@ -868,21 +931,38 @@ export function PosPage() {
     }
   };
 
-  const reconcileBackdropsInCart = (nextBackdropIds: string[]) => {
+  const reconcileBackdropsInCart = (
+    nextBackdropIds: string[],
+    parentOverride: LinkablePosOrder | null = linkedParentOrder,
+    pkgOverride: PackageRow | null = selectedPackage
+  ) => {
     setSelectedBackdropIds(nextBackdropIds);
     if (!extraBackdropAddon) return;
-    if (!selectedPackage && nextBackdropIds.length > 0) return;
 
     const nextSelectedBds = nextBackdropIds
       .map((id) => backdropById.get(id))
       .filter((b): b is BackdropRow => b !== undefined);
     const nextReq = computeExtraBackdropsNeeded(
-      selectedPackage,
-      nextSelectedBds
+      pkgOverride,
+      nextSelectedBds,
+      parentOverride
     );
 
     setCartAddons((prev) => {
       const current = prev[extraBackdropAddon.id] ?? 0;
+
+      // In linked or standalone add-on-only mode, auto-sync Additional Backdrop Color both up and down
+      if (pkgOverride === null) {
+        if (current === nextReq.extraBackdropsNeeded) return prev;
+        if (nextReq.extraBackdropsNeeded === 0) {
+          const rest = { ...prev };
+          delete rest[extraBackdropAddon.id];
+          return rest;
+        }
+        return { ...prev, [extraBackdropAddon.id]: nextReq.extraBackdropsNeeded };
+      }
+
+      // Normal package mode keeps Phase 2 prompt-to-add & auto-decrement behavior
       if (current <= nextReq.extraBackdropsNeeded) return prev;
       if (nextReq.extraBackdropsNeeded === 0) {
         const rest = { ...prev };
@@ -895,6 +975,12 @@ export function PosPage() {
 
   const handleToggleBackdrop = (bd: BackdropRow) => {
     if (bd.status === "out") return;
+    if (linkedParentOrder?.existing_backdrop_ids.includes(bd.id)) {
+      toast.info(
+        `${bd.name} is already included on ${linkedParentOrder.order_no}.`
+      );
+      return;
+    }
     const nextBackdropIds = selectedBackdropIds.includes(bd.id)
       ? selectedBackdropIds.filter((id) => id !== bd.id)
       : [...selectedBackdropIds, bd.id];
@@ -946,9 +1032,11 @@ export function PosPage() {
   };
 
   const handleApplyPromoCode = () => {
-    if (packageExemptFromPromos) {
+    if (promosExempt) {
       toast.error(
-        `${selectedPackage?.name ?? "This package"} is exempt from discounts and vouchers.`
+        parentExemptFromPromos
+          ? `Promotions unavailable — linked parent order (${linkedParentOrder?.package_name ?? linkedParentOrder?.order_no}) is exempt from promos.`
+          : `${selectedPackage?.name ?? "This package"} is exempt from discounts and vouchers.`
       );
       return;
     }
@@ -1015,8 +1103,116 @@ export function PosPage() {
     setBookingPayMode("full");
     setDepositAmountInput("");
     setOrderNotes("");
-    setNotesPanelOpen(false);
+    setShowOrderNote(false);
+    setShowVoucherRef(false);
+    setShowManualDiscount(false);
+    setLinkedParentOrder(null);
+    setLinkPopoverOpen(false);
+    setLinkSearch("");
     setCreateKanbanTask(settings?.auto_create_kanban_on_order ?? true);
+  };
+
+  const handleLinkParentOrder = (parent: LinkablePosOrder) => {
+    setLinkedParentOrder(parent);
+    setLinkPopoverOpen(false);
+    setLinkSearch("");
+    setCustomerName(parent.customer_name);
+    setBookingType("walk_in");
+    setBookingPayMode("full");
+    setDepositAmountInput("");
+    setSessionAtLocal("");
+    if (selectedPackageId !== null) {
+      applyPackageChange(null);
+      toast.info(
+        "Cleared package — linked mid-shoot orders are add-on only."
+      );
+    }
+
+    // Remove any already-selected backdrops that exist on the parent order family
+    const existingSet = new Set(parent.existing_backdrop_ids);
+    const keptBackdrops = selectedBackdropIds.filter(
+      (id) => !existingSet.has(id)
+    );
+    if (keptBackdrops.length !== selectedBackdropIds.length) {
+      toast.info(
+        `Removed backdrop(s) already selected on ${parent.order_no}.`
+      );
+    }
+    reconcileBackdropsInCart(keptBackdrops, parent, null);
+
+    // Clear promos if parent package is promo-exempt (e.g. Quick Snap)
+    if (!parent.allow_promotions) {
+      setPromoCodeInput("");
+      setSelectedMonetaryPromoId(null);
+      setManualFreebiePromoIds([]);
+      setIdVerified(false);
+    } else if (
+      selectedMonetaryPromoId &&
+      monetaryPromos.find((p) => p.id === selectedMonetaryPromoId)
+        ?.promo_type === "percent_per_head"
+    ) {
+      setSelectedMonetaryPromoId(null);
+      setIdVerified(false);
+    }
+
+    setCreateKanbanTask(false);
+  };
+
+  const handleUnlinkParentOrder = () => {
+    setLinkedParentOrder(null);
+    reconcileBackdropsInCart(selectedBackdropIds, null, selectedPackage);
+    setCreateKanbanTask(settings?.auto_create_kanban_on_order ?? true);
+  };
+
+  const handleStartLinkedAddonFromOrder = (order: OrderWithRelations) => {
+    const pkgItem =
+      order.order_items.find((i) => i.item_type === "package") ?? null;
+    const pkgLookup = pkgItem
+      ? packages.find((p) => p.id === pkgItem.item_id) ?? null
+      : null;
+
+    const existingExtraQty = order.order_items.reduce((sum, item) => {
+      if (item.item_type !== "addon") return sum;
+      const addon = addonById.get(item.item_id);
+      if (addon && isExtraBackdropAddon(addon)) {
+        return sum + item.quantity;
+      }
+      return sum;
+    }, 0);
+
+    // Immediate optimistic link so tab switch feels instant
+    handleLinkParentOrder({
+      id: order.id,
+      order_no: order.order_no,
+      customer_name: order.customer_name,
+      booking_type: order.booking_type,
+      payment_status: order.payment_status,
+      session_at: order.session_at,
+      work_date: order.work_date,
+      package_name: pkgItem?.item_name_snapshot ?? null,
+      package_id: pkgItem?.item_id ?? null,
+      allow_promotions: pkgLookup?.allow_promotions ?? true,
+      included_backdrops_limit: pkgItem
+        ? (pkgLookup?.included_backdrops_limit ?? null)
+        : 0,
+      allowed_backdrop_ids: pkgLookup?.allowed_backdrop_ids ?? null,
+      total_pax: order.total_pax,
+      existing_backdrop_ids: order.order_backdrops.map((b) => b.backdrop_id),
+      existing_extra_backdrop_qty: existingExtraQty,
+    });
+    setPosTab("checkout");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+
+    // Hydrate authoritative family state (includes any prior child add-on orders)
+    void (async () => {
+      const { data } = await supabase.rpc("get_linkable_pos_orders", {
+        p_search: order.order_no,
+      });
+      const exact = (data ?? []).find((row) => row.id === order.id);
+      if (exact) {
+        handleLinkParentOrder(exact);
+      }
+    })();
   };
 
   // Validation before submit
@@ -1029,6 +1225,9 @@ export function PosPage() {
   const submitBlocker = useMemo<string | null>(() => {
     if (!isOnline) return "Offline — reconnect to submit";
     if (cartItemCount === 0) return "Add a package or add-on";
+    if (linkedParentOrder && selectedPackage) {
+      return "Remove package for linked add-on order";
+    }
     if (!customerName.trim()) return "Enter customer name";
     if (walkInNeedsBackdrop) return "Select at least 1 backdrop color";
     if (backdropRequirement.missingExtraQty > 0) {
@@ -1068,6 +1267,7 @@ export function PosPage() {
   }, [
     isOnline,
     cartItemCount,
+    linkedParentOrder,
     customerName,
     walkInNeedsBackdrop,
     backdropRequirement.missingExtraQty,
@@ -1126,6 +1326,7 @@ export function PosPage() {
         p_manual_discount_amount: isAdmin ? manualDiscountPreview : 0,
         p_notes: orderNotes.trim() || undefined,
         p_create_task: createKanbanTask,
+        p_parent_order_id: linkedParentOrder?.id ?? undefined,
       });
 
       if (error) {
@@ -1139,17 +1340,24 @@ export function PosPage() {
           0,
           roundMoney(result.total_amount - result.amount_paid)
         );
+        const kanbanNote = result.parent_task_updated
+          ? " · Appended to active Kanban card"
+          : "";
         toast.success(
           balance > 0
-            ? `${result.order_no} saved · Deposit ${formatCurrency(result.amount_paid)} (${getPaymentMethodLabel(paymentMethod)}) · Balance ${formatCurrency(balance)}`
-            : `${result.order_no} completed · Total ${formatCurrency(result.total_amount)} paid via ${getPaymentMethodLabel(paymentMethod)}`
+            ? `${result.order_no} saved · Deposit ${formatCurrency(result.amount_paid)} (${getPaymentMethodLabel(paymentMethod)}) · Balance ${formatCurrency(balance)}${kanbanNote}`
+            : `${result.order_no} completed · Total ${formatCurrency(result.total_amount)} paid via ${getPaymentMethodLabel(paymentMethod)}${kanbanNote}`
         );
       } else {
         toast.success("Order recorded successfully.");
       }
 
       handleResetCart();
-      await Promise.all([refreshPromotions(), refreshOrders()]);
+      await Promise.all([
+        refreshPromotions(),
+        refreshOrders(),
+        loadLinkableOrders(),
+      ]);
     } finally {
       submitInFlightRef.current = false;
       setSubmittingOrder(false);
@@ -1189,28 +1397,40 @@ export function PosPage() {
   const renderBackdropSwatch = (bd: BackdropRow) => {
     const isOut = bd.status === "out";
     const isLow = bd.status === "low";
+    const isOnParent = Boolean(
+      linkedParentOrder?.existing_backdrop_ids.includes(bd.id)
+    );
+    const isDisabled = isOut || isOnParent;
     const isSelected = selectedBackdropIds.includes(bd.id);
+    const activeAllowedIds =
+      selectedPackage?.allowed_backdrop_ids ??
+      (linkedParentOrder?.package_id
+        ? linkedParentOrder.allowed_backdrop_ids
+        : null);
     const isAllowed =
-      !selectedPackage?.allowed_backdrop_ids ||
-      selectedPackage.allowed_backdrop_ids.includes(bd.id);
+      !activeAllowedIds ||
+      activeAllowedIds.length === 0 ||
+      activeAllowedIds.includes(bd.id);
 
     return (
       <button
         key={bd.id}
         type="button"
-        disabled={isOut}
+        disabled={isDisabled}
         onClick={() => handleToggleBackdrop(bd)}
         title={
           isOut
             ? `${bd.name} (Out of Stock)`
-            : isLow
-              ? `${bd.name} (Low Stock)`
-              : bd.name
+            : isOnParent
+              ? `Already selected on ${linkedParentOrder?.order_no ?? "parent order"}`
+              : isLow
+                ? `${bd.name} (Low Stock)`
+                : bd.name
         }
         className={cn(
           "inline-flex min-h-11 w-full min-w-0 items-center gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs font-medium transition-colors",
-          isOut
-            ? "cursor-not-allowed border-border bg-secondary/60 text-muted-foreground opacity-55"
+          isDisabled
+            ? "cursor-not-allowed border-border bg-secondary/60 text-muted-foreground opacity-60"
             : isSelected
               ? "border-brand bg-brand-subtle text-foreground ring-1 ring-brand/25"
               : isAllowed
@@ -1231,7 +1451,15 @@ export function PosPage() {
         <span className={cn("min-w-0 flex-1 truncate", isOut && "line-through")}>
           {bd.name}
         </span>
-        {isLow && (
+        {isOnParent && (
+          <Badge
+            variant="outline"
+            className="shrink-0 rounded border-border bg-card px-1 py-0 text-[9px] font-medium text-muted-foreground"
+          >
+            On parent
+          </Badge>
+        )}
+        {!isOnParent && isLow && (
           <Badge
             variant="outline"
             className="shrink-0 rounded border-status-warning-border bg-status-warning-subtle px-1 py-0 text-[10px] font-semibold text-status-warning"
@@ -1239,7 +1467,7 @@ export function PosPage() {
             Low
           </Badge>
         )}
-        {isOut && (
+        {!isOnParent && isOut && (
           <Badge
             variant="outline"
             className="shrink-0 rounded border-status-danger-border bg-status-danger-subtle px-1 py-0 text-[10px] font-semibold text-status-danger"
@@ -1393,6 +1621,28 @@ export function PosPage() {
               <div className="min-w-0 space-y-5">
                 {/* 1. PACKAGES */}
                 <section className="space-y-3">
+                  {linkedParentOrder && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-brand-border bg-brand-subtle/60 px-3 py-2 text-xs text-foreground">
+                      <span className="flex items-center gap-1.5 font-medium">
+                        <Link2 className="size-3.5 shrink-0 text-brand" strokeWidth={1.75} />
+                        <span>
+                          Add-on mode — linked to{" "}
+                          <span className="font-mono font-semibold text-brand tabular-nums">
+                            {linkedParentOrder.order_no}
+                          </span>
+                          . Packages are disabled; select add-ons below.
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleUnlinkParentOrder}
+                        className="font-semibold text-brand hover:underline"
+                      >
+                        Unlink
+                      </button>
+                    </div>
+                  )}
+
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border">
                     <div className="flex items-center gap-4 overflow-x-auto">
                       {visiblePackageTabs.map((cat) => {
@@ -1430,16 +1680,24 @@ export function PosPage() {
                       No active packages found.
                     </Card>
                   ) : (
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <div
+                      className={cn(
+                        "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3",
+                        linkedParentOrder && "opacity-50"
+                      )}
+                    >
                       {filteredPackages.map((pkg) => {
                         const isSelected = selectedPackageId === pkg.id;
+                        const pkgDisabled = linkedParentOrder !== null;
                         return (
                           <button
                             key={pkg.id}
                             type="button"
+                            disabled={pkgDisabled}
                             onClick={() => handleSelectPackage(pkg)}
                             className={cn(
                               "relative flex min-h-[132px] flex-col justify-between rounded-md border bg-card p-4 text-left transition-colors",
+                              pkgDisabled && "cursor-not-allowed",
                               isSelected
                                 ? "border-brand ring-1 ring-brand/25"
                                 : "border-border hover:border-foreground/35"
@@ -1525,7 +1783,11 @@ export function PosPage() {
                           ? selectedPackage.included_backdrops_limit !== null
                             ? `${selectedBackdropIds.length} / ${selectedPackage.included_backdrops_limit} included`
                             : `${selectedBackdropIds.length} selected (${formatBackdropAllowance(selectedPackage)})`
-                          : `${selectedBackdropIds.length} selected`}
+                          : linkedParentOrder
+                            ? backdropRequirement.unlimitedSolid
+                              ? `${selectedBackdropIds.length} new · All solid included`
+                              : `${selectedBackdropIds.length} new · ${backdropRequirement.remainingFreeSlots ?? 0} free left`
+                            : `${selectedBackdropIds.length} selected (₱100 each)`}
                       </span>
                       {walkInNeedsBackdrop && (
                         <Badge
@@ -1584,8 +1846,44 @@ export function PosPage() {
                     </div>
                   )}
 
-                  {/* Inline extra backdrop prompt */}
-                  {backdropRequirement.missingExtraQty > 0 && (
+                  {/* Linked / Standalone Add-on Backdrop Notices */}
+                  {selectedPackage === null &&
+                    linkedParentOrder &&
+                    backdropRequirement.unlimitedSolid &&
+                    selectedBackdropIds.length > 0 && (
+                      <div className="flex items-start gap-2 rounded-md border border-border bg-secondary/60 px-3.5 py-2.5 text-xs text-muted-foreground">
+                        <Info className="mt-0.5 size-4 shrink-0" />
+                        <p>
+                          Parent package ({linkedParentOrder.package_name}) already includes all solid backdrops — no extra backdrop fee required.
+                        </p>
+                      </div>
+                    )}
+
+                  {selectedPackage === null &&
+                    selectedBackdropIds.length > 0 &&
+                    backdropRequirement.extraBackdropsNeeded > 0 && (
+                      <div className="flex items-start gap-2 rounded-md border border-status-warning-border bg-status-warning-subtle px-3.5 py-2.5 text-xs text-status-warning">
+                        <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                        <p>
+                          {linkedParentOrder && linkedParentOrder.package_id
+                            ? `${linkedParentOrder.package_name ?? "Parent package"} includes ${linkedParentOrder.included_backdrops_limit ?? 0} backdrop${(linkedParentOrder.included_backdrops_limit ?? 0) === 1 ? "" : "s"} (${linkedParentOrder.existing_backdrop_ids.length} already on ${linkedParentOrder.order_no}). `
+                            : "Add-on-only orders include 0 free backdrops. "}
+                          {selectedBackdropIds.length} new backdrop
+                          {selectedBackdropIds.length === 1 ? "" : "s"}{" "}
+                          automatically synced{" "}
+                          <strong>
+                            {backdropRequirement.extraBackdropsNeeded}×{" "}
+                            {extraBackdropAddon?.name ??
+                              "Additional Backdrop Color"}
+                          </strong>
+                          .
+                        </p>
+                      </div>
+                    )}
+
+                  {/* Inline extra backdrop prompt (normal package mode) */}
+                  {selectedPackage !== null &&
+                    backdropRequirement.missingExtraQty > 0 && (
                     <div className="flex flex-col gap-2.5 rounded-md border border-status-warning-border bg-status-warning-subtle px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between">
                       <div className="flex items-start gap-2 text-xs text-status-warning">
                         <AlertCircle className="mt-0.5 size-4 shrink-0" />
@@ -1752,16 +2050,37 @@ export function PosPage() {
                     </Button>
                   </div>
 
-                  {/* Package promo-exemption notice */}
-                  {packageExemptFromPromos && selectedPackage && (
+                  {/* Package / Parent promo-exemption notice */}
+                  {promosExempt && (selectedPackage || linkedParentOrder) && (
                     <div className="flex items-start gap-2 rounded-md border border-border bg-secondary/60 px-3.5 py-2.5 text-xs text-muted-foreground">
                       <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                       <p>
-                        <span className="font-semibold text-foreground">
-                          {selectedPackage.name}
-                        </span>{" "}
-                        is exempt from discounts and vouchers.
+                        {parentExemptFromPromos ? (
+                          <>
+                            Promotions unavailable — linked parent order (
+                            <span className="font-semibold text-foreground">
+                              {linkedParentOrder?.package_name ??
+                                linkedParentOrder?.order_no}
+                            </span>
+                            ) is exempt from promos.
+                          </>
+                        ) : (
+                          <>
+                            <span className="font-semibold text-foreground">
+                              {selectedPackage?.name}
+                            </span>{" "}
+                            is exempt from discounts and vouchers.
+                          </>
+                        )}
                       </p>
+                    </div>
+                  )}
+
+                  {/* Add-on-only notice for per-head promos */}
+                  {!promosExempt && selectedPackage === null && (
+                    <div className="flex items-start gap-2 rounded-md border border-border bg-background/70 px-3.5 py-2 text-xs text-muted-foreground">
+                      <Info className="mt-0.5 size-3.5 shrink-0" />
+                      <p>Per-head ID promos (e.g. STU10) apply to packages only.</p>
                     </div>
                   )}
 
@@ -1769,7 +2088,7 @@ export function PosPage() {
                   <div className="flex gap-2">
                     <Input
                       value={promoCodeInput}
-                      disabled={packageExemptFromPromos}
+                      disabled={promosExempt}
                       onChange={(e) => setPromoCodeInput(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter") {
@@ -1783,7 +2102,7 @@ export function PosPage() {
                     <Button
                       type="button"
                       variant="outline"
-                      disabled={packageExemptFromPromos}
+                      disabled={promosExempt}
                       onClick={handleApplyPromoCode}
                       className="min-h-11 shrink-0 rounded-md border-border px-4 font-semibold"
                     >
@@ -1812,7 +2131,7 @@ export function PosPage() {
                           const needsBooking =
                             promo.requires_paid_booking && !isPaidBookingActive;
                           const disabled =
-                            packageExemptFromPromos ||
+                            promosExempt ||
                             (!isSelected &&
                               (exhausted ||
                                 !pkgMatch ||
@@ -1861,8 +2180,8 @@ export function PosPage() {
                                     {promo.max_redemptions} left
                                   </span>
                                 )}
-                                {needsPkg && <span>· Select package</span>}
-                                {!packageExemptFromPromos && !pkgMatch && (
+                                {needsPkg && <span>· Packages only</span>}
+                                {!promosExempt && !needsPkg && !pkgMatch && (
                                   <span>· Ineligible package</span>
                                 )}
                               </div>
@@ -1974,7 +2293,7 @@ export function PosPage() {
                           const bookingMet =
                             !promo.requires_paid_booking || isPaidBookingActive;
                           const disabled =
-                            packageExemptFromPromos ||
+                            promosExempt ||
                             (!isSelected &&
                               (exhausted || !pkgMatch || !bookingMet));
 
@@ -2086,18 +2405,169 @@ export function PosPage() {
 
                   {/* Scrollable Body */}
                   <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-5 py-3.5">
-                    {/* Customer Name */}
+                    {/* Linked parent order banner with context summary */}
+                    {linkedParentOrder && (
+                      <div className="space-y-1 rounded-md border border-brand-border bg-brand-subtle px-3 py-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <Link2
+                              className="size-3.5 shrink-0 text-brand"
+                              strokeWidth={1.75}
+                            />
+                            <p className="truncate font-medium text-foreground">
+                              Linked to{" "}
+                              <span className="font-mono font-semibold text-brand tabular-nums">
+                                {linkedParentOrder.order_no}
+                              </span>{" "}
+                              · {linkedParentOrder.customer_name}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleUnlinkParentOrder}
+                            className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-brand hover:underline"
+                          >
+                            <X className="size-3" strokeWidth={2} />
+                            Unlink
+                          </button>
+                        </div>
+                        <p className="pl-5 text-[11px] text-muted-foreground tabular-nums">
+                          {[
+                            linkedParentOrder.package_name ?? "Add-on order",
+                            `${linkedParentOrder.total_pax} pax`,
+                            linkedParentOrder.package_id
+                              ? linkedParentOrder.included_backdrops_limit ===
+                                null
+                                ? "All solid backdrops included"
+                                : `${linkedParentOrder.existing_backdrop_ids.length}/${linkedParentOrder.included_backdrops_limit + linkedParentOrder.existing_extra_backdrop_qty} backdrop${linkedParentOrder.included_backdrops_limit + linkedParentOrder.existing_extra_backdrop_qty === 1 ? "" : "s"} used`
+                              : `${linkedParentOrder.existing_backdrop_ids.length} backdrop${linkedParentOrder.existing_backdrop_ids.length === 1 ? "" : "s"} used`,
+                          ].join(" · ")}
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Customer Name + Link to Order Popover */}
                     <div className="space-y-1">
-                      <Label htmlFor="pos-customer-name" className="text-xs">
-                        Customer Name{" "}
-                        <span className="text-status-danger">*</span>
-                      </Label>
+                      <div className="flex items-center justify-between gap-2">
+                        <Label htmlFor="pos-customer-name" className="text-xs">
+                          Customer Name{" "}
+                          <span className="text-status-danger">*</span>
+                        </Label>
+
+                        <Popover
+                          open={linkPopoverOpen}
+                          onOpenChange={(nextOpen) => {
+                            setLinkPopoverOpen(nextOpen);
+                            if (nextOpen) {
+                              setLinkSearch("");
+                              void loadLinkableOrders();
+                            }
+                          }}
+                        >
+                          <PopoverTrigger asChild>
+                            <button
+                              type="button"
+                              disabled={!isOnline}
+                              className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-secondary disabled:opacity-50"
+                            >
+                              <Link2
+                                className="size-3 text-muted-foreground"
+                                strokeWidth={1.75}
+                              />
+                              <span>
+                                {linkedParentOrder
+                                  ? "Change Order"
+                                  : "Link to Order"}
+                              </span>
+                            </button>
+                          </PopoverTrigger>
+                          <PopoverContent
+                            align="end"
+                            sideOffset={6}
+                            className="w-80 p-2"
+                          >
+                            <div className="space-y-2">
+                              <div className="relative">
+                                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                                <Input
+                                  value={linkSearch}
+                                  onChange={(e) =>
+                                    setLinkSearch(e.target.value)
+                                  }
+                                  placeholder="Search ORD-... or customer..."
+                                  className="h-9 rounded-md pl-8 text-xs"
+                                />
+                              </div>
+
+                              <div className="max-h-64 overflow-y-auto">
+                                {loadingLinkable ? (
+                                  <div className="flex items-center justify-center gap-2 py-6 text-xs text-muted-foreground">
+                                    <Loader2 className="size-3.5 animate-spin" />
+                                    Loading orders...
+                                  </div>
+                                ) : filteredLinkableOrders.length === 0 ? (
+                                  <p className="py-6 text-center text-xs text-muted-foreground">
+                                    No linkable orders found today.
+                                  </p>
+                                ) : (
+                                  <div className="space-y-1">
+                                    {filteredLinkableOrders.map((ord) => {
+                                      const isCurrent =
+                                        linkedParentOrder?.id === ord.id;
+                                      return (
+                                        <button
+                                          key={ord.id}
+                                          type="button"
+                                          onClick={() =>
+                                            handleLinkParentOrder(ord)
+                                          }
+                                          className={cn(
+                                            "flex w-full flex-col items-start gap-0.5 rounded-md border px-2.5 py-2 text-left text-xs transition-colors",
+                                            isCurrent
+                                              ? "border-brand-border bg-brand-subtle"
+                                              : "border-transparent hover:border-border hover:bg-secondary/60"
+                                          )}
+                                        >
+                                          <div className="flex w-full items-center justify-between gap-2">
+                                            <span className="font-mono text-[11px] font-semibold text-foreground tabular-nums">
+                                              {ord.order_no}
+                                            </span>
+                                            <span className="text-[10px] font-medium text-muted-foreground tabular-nums">
+                                              {ord.payment_status === "deposit"
+                                                ? "Deposit · "
+                                                : ""}
+                                              {formatStudioTime(ord.session_at)}
+                                            </span>
+                                          </div>
+                                          <p className="w-full truncate font-medium text-foreground">
+                                            {ord.customer_name}
+                                          </p>
+                                          {ord.package_name && (
+                                            <p className="w-full truncate text-[11px] text-muted-foreground">
+                                              {ord.package_name}
+                                            </p>
+                                          )}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </PopoverContent>
+                        </Popover>
+                      </div>
+
                       <Input
                         id="pos-customer-name"
                         value={customerName}
                         onChange={(e) => setCustomerName(e.target.value)}
                         placeholder="e.g. Mika Santos"
-                        className="h-10 rounded-md"
+                        readOnly={linkedParentOrder !== null}
+                        className={cn(
+                          "h-10 rounded-md",
+                          linkedParentOrder && "bg-secondary/50 text-foreground"
+                        )}
                         required
                       />
                     </div>
@@ -2515,108 +2985,159 @@ export function PosPage() {
                       </div>
                     )}
 
-                    {/* Collapsible Notes & Admin Manual Discount */}
-                    {(() => {
-                      const hasNotesOrDiscount = Boolean(
-                        voucherNotes.trim() ||
-                          orderNotes.trim() ||
-                          (isAdmin && manualDiscountInput.trim())
-                      );
-                      const isExpanded = notesPanelOpen || hasNotesOrDiscount;
-                      return (
-                        <div className="space-y-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setNotesPanelOpen((prev) => !prev)
-                            }
-                            aria-expanded={isExpanded}
-                            className="flex w-full items-center justify-between rounded-md border border-border bg-background/50 px-3 py-1.5 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary/50 hover:text-foreground"
-                          >
-                            <span>
-                              {isAdmin
-                                ? isExpanded
-                                  ? "Notes & Manual Discount"
-                                  : "+ Notes & Manual Discount"
-                                : isExpanded
-                                  ? "Order / Voucher Notes"
-                                  : "+ Add Order / Voucher Notes"}
-                            </span>
-                            {isExpanded ? (
-                              <ChevronUp className="size-3.5 shrink-0" />
-                            ) : (
-                              <ChevronDown className="size-3.5 shrink-0" />
-                            )}
-                          </button>
-
-                          {isExpanded && (
-                            <div className="space-y-2 pt-0.5">
-                              <Input
-                                value={voucherNotes}
-                                onChange={(e) =>
-                                  setVoucherNotes(e.target.value)
-                                }
-                                placeholder="Voucher note (optional, e.g. Free 5 mins ref)"
-                                className="h-9 rounded-md text-xs"
-                              />
-                              <Textarea
-                                value={orderNotes}
-                                onChange={(e) => setOrderNotes(e.target.value)}
-                                placeholder="Order or booking notes (optional)"
-                                className="min-h-14 text-xs"
-                              />
-
-                              {/* Admin-only Manual Discount — hidden completely for Staff */}
-                              {isAdmin && (
-                                <div className="space-y-1 rounded-md border border-border bg-background/60 p-2.5">
-                                  <Label
-                                    htmlFor="pos-manual-discount"
-                                    className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase"
-                                  >
-                                    Manual Discount (Admin Only · ₱)
-                                  </Label>
-                                  <Input
-                                    id="pos-manual-discount"
-                                    type="number"
-                                    step="0.01"
-                                    min="0"
-                                    max={discountedSubtotalPreview}
-                                    value={manualDiscountInput}
-                                    onChange={(e) => {
-                                      const val = e.target.value;
-                                      if (!val.trim()) {
-                                        setManualDiscountInput("");
-                                        return;
-                                      }
-                                      const parsed = Number(val);
-                                      if (
-                                        Number.isFinite(parsed) &&
-                                        parsed < 0
-                                      ) {
-                                        setManualDiscountInput("0");
-                                        return;
-                                      }
-                                      setManualDiscountInput(val);
-                                    }}
-                                    placeholder="0.00"
-                                    className="h-9 rounded-md bg-card text-sm font-medium tabular-nums"
-                                  />
-                                  {manualDiscountCapped && (
-                                    <p className="text-[11px] text-status-warning">
-                                      Clamped to discounted subtotal (
-                                      {formatCurrency(
-                                        discountedSubtotalPreview
-                                      )}
-                                      ).
-                                    </p>
-                                  )}
-                                </div>
-                              )}
-                            </div>
+                    {/* Opt-in Notes, Voucher Ref & Admin Manual Discount Chips */}
+                    <div className="space-y-2.5">
+                      {(!orderNoteVisible ||
+                        !voucherRefVisible ||
+                        (isAdmin && !manualDiscountVisible)) && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {!orderNoteVisible && (
+                            <button
+                              type="button"
+                              onClick={() => setShowOrderNote(true)}
+                              className="inline-flex min-h-8 items-center gap-1 rounded-md border border-border bg-background px-2.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                            >
+                              <Plus className="size-3" strokeWidth={1.75} />
+                              Note
+                            </button>
+                          )}
+                          {!voucherRefVisible && (
+                            <button
+                              type="button"
+                              onClick={() => setShowVoucherRef(true)}
+                              className="inline-flex min-h-8 items-center gap-1 rounded-md border border-border bg-background px-2.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                            >
+                              <Plus className="size-3" strokeWidth={1.75} />
+                              Voucher ref
+                            </button>
+                          )}
+                          {isAdmin && !manualDiscountVisible && (
+                            <button
+                              type="button"
+                              onClick={() => setShowManualDiscount(true)}
+                              className="inline-flex min-h-8 items-center gap-1 rounded-md border border-border bg-background px-2.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                            >
+                              <Plus className="size-3" strokeWidth={1.75} />
+                              Manual discount
+                            </button>
                           )}
                         </div>
-                      );
-                    })()}
+                      )}
+
+                      {orderNoteVisible && (
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <Label
+                              htmlFor="pos-order-notes"
+                              className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase"
+                            >
+                              Order / Booking Notes
+                            </Label>
+                            <button
+                              type="button"
+                              aria-label="Clear and hide order notes"
+                              onClick={() => {
+                                setOrderNotes("");
+                                setShowOrderNote(false);
+                              }}
+                              className="rounded p-0.5 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                            >
+                              <X className="size-3.5" strokeWidth={1.75} />
+                            </button>
+                          </div>
+                          <Textarea
+                            id="pos-order-notes"
+                            value={orderNotes}
+                            onChange={(e) => setOrderNotes(e.target.value)}
+                            rows={2}
+                            className="min-h-14 rounded-md text-xs"
+                          />
+                        </div>
+                      )}
+
+                      {voucherRefVisible && (
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <Label
+                              htmlFor="pos-voucher-ref"
+                              className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase"
+                            >
+                              Voucher / Freebie Reference
+                            </Label>
+                            <button
+                              type="button"
+                              aria-label="Clear and hide voucher reference"
+                              onClick={() => {
+                                setVoucherNotes("");
+                                setShowVoucherRef(false);
+                              }}
+                              className="rounded p-0.5 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                            >
+                              <X className="size-3.5" strokeWidth={1.75} />
+                            </button>
+                          </div>
+                          <Input
+                            id="pos-voucher-ref"
+                            value={voucherNotes}
+                            onChange={(e) => setVoucherNotes(e.target.value)}
+                            className="h-9 rounded-md text-xs"
+                          />
+                        </div>
+                      )}
+
+                      {manualDiscountVisible && (
+                        <div className="space-y-1 rounded-md border border-border bg-background/60 p-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <Label
+                              htmlFor="pos-manual-discount"
+                              className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase"
+                            >
+                              Manual Discount (₱)
+                            </Label>
+                            <button
+                              type="button"
+                              aria-label="Clear and hide manual discount"
+                              onClick={() => {
+                                setManualDiscountInput("");
+                                setShowManualDiscount(false);
+                              }}
+                              className="rounded p-0.5 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                            >
+                              <X className="size-3.5" strokeWidth={1.75} />
+                            </button>
+                          </div>
+                          <Input
+                            id="pos-manual-discount"
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            max={discountedSubtotalPreview}
+                            value={manualDiscountInput}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (!val.trim()) {
+                                setManualDiscountInput("");
+                                return;
+                              }
+                              const parsed = Number(val);
+                              if (Number.isFinite(parsed) && parsed < 0) {
+                                setManualDiscountInput("0");
+                                return;
+                              }
+                              setManualDiscountInput(val);
+                            }}
+                            placeholder="0.00"
+                            className="h-9 rounded-md bg-card text-sm font-medium tabular-nums"
+                          />
+                          {manualDiscountCapped && (
+                            <p className="text-[11px] text-status-warning">
+                              Clamped to discounted subtotal (
+                              {formatCurrency(discountedSubtotalPreview)}).
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   {/* Pinned Totals, Payment Method & Submit Footer */}
@@ -2693,18 +3214,29 @@ export function PosPage() {
                     </div>
 
                     {/* Kanban handoff toggle */}
-                    <div className="flex items-center justify-between gap-2 pt-0.5">
-                      <Label
-                        htmlFor="pos-create-kanban"
-                        className="cursor-pointer text-xs font-medium text-muted-foreground"
-                      >
-                        Create shoot card on Kanban
-                      </Label>
-                      <Switch
-                        id="pos-create-kanban"
-                        checked={createKanbanTask}
-                        onCheckedChange={setCreateKanbanTask}
-                      />
+                    <div className="space-y-1 pt-0.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <Label
+                          htmlFor="pos-create-kanban"
+                          className="cursor-pointer text-xs font-medium text-muted-foreground"
+                        >
+                          Create shoot card on Kanban
+                        </Label>
+                        <Switch
+                          id="pos-create-kanban"
+                          checked={createKanbanTask}
+                          onCheckedChange={setCreateKanbanTask}
+                        />
+                      </div>
+                      {linkedParentOrder && !createKanbanTask && (
+                        <p className="text-[11px] text-muted-foreground">
+                          Add-ons will automatically append to{" "}
+                          <span className="font-mono font-medium text-foreground tabular-nums">
+                            {linkedParentOrder.order_no}
+                          </span>
+                          &rsquo;s active Kanban card.
+                        </p>
+                      )}
                     </div>
 
                     {/* Submit CTA */}
@@ -2755,6 +3287,7 @@ export function PosPage() {
             staffNameById={staffNameById}
             isOnline={isOnline}
             onPaymentRecorded={handleOrderDataChanged}
+            onStartLinkedAddon={handleStartLinkedAddonFromOrder}
           />
         </TabsContent>
 
@@ -2767,6 +3300,7 @@ export function PosPage() {
             isAdmin={isAdmin}
             isOnline={isOnline}
             onOrderVoided={handleOrderDataChanged}
+            onStartLinkedAddon={handleStartLinkedAddonFromOrder}
           />
         </TabsContent>
       </Tabs>

@@ -150,18 +150,44 @@ export interface ShootBackdropChip {
   hexColor: string;
 }
 
+export const LINKED_CHILD_ORDER_SELECT =
+  "id, parent_order_id, order_no, created_at, order_backdrops(id, backdrop_id, backdrop_name_snapshot, backdrops(hex_color, backdrop_type)), order_items(id, item_type, item_id, item_name_snapshot, quantity)";
+
+export interface LinkedChildOrderRel {
+  id: string;
+  parent_order_id: string | null;
+  order_no: string;
+  created_at: string;
+  order_backdrops: TaskOrderBackdropRel[];
+  order_items: TaskOrderItemRel[];
+}
+
+export interface MidShootAddonEntry {
+  orderNo: string;
+  items: string[];
+  backdrops: string[];
+}
+
+export interface BackdropLookupItem {
+  id: string;
+  name: string;
+  hex_color: string;
+}
+
 export interface ShootCardMeta {
   orderNo: string;
   customerName: string;
   packageName: string | null;
   bookingType: string | null;
   totalPax: number | null;
+  extraMidShootPax: number;
   sessionAt: string | null;
   backdrops: ShootBackdropChip[];
   printsSummary: string | null;
   perksSummary: string | null;
   freebies: string[];
   addonSummary: string[];
+  midShootAddons: MidShootAddonEntry[];
   requiresEditing: boolean;
 }
 
@@ -182,6 +208,7 @@ export interface PackageLookupItem {
 export interface AddonLookupItem {
   id: string;
   name: string;
+  category: string;
   requires_editing: boolean;
 }
 
@@ -412,10 +439,63 @@ function extractDescriptionField(desc: string | null, prefix: string): string | 
   return null;
 }
 
+function parseMidShootAddonLine(line: string): MidShootAddonEntry | null {
+  const match = /^Mid-shoot Add-on \(([^)]+)\):\s*(.+)$/.exec(line.trim());
+  if (!match) return null;
+  const orderNo = match[1].trim();
+  const rest = match[2].trim();
+  const [itemsPart, bdPart] = rest.split("|").map((s) => s.trim());
+  const items = itemsPart
+    ? itemsPart
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+  const backdrops =
+    bdPart && /^Backdrops:/i.test(bdPart)
+      ? bdPart
+          .replace(/^Backdrops:\s*/i, "")
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
+  return { orderNo, items, backdrops };
+}
+
+function appendUniqueBackdrop(
+  target: ShootBackdropChip[],
+  seenIds: Set<string>,
+  seenNames: Set<string>,
+  chip: ShootBackdropChip
+): void {
+  const normName = chip.name.trim().toLowerCase();
+  if (!normName) return;
+  if (seenIds.has(chip.id) || seenNames.has(normName)) return;
+  seenIds.add(chip.id);
+  seenNames.add(normName);
+  target.push(chip);
+}
+
+export function groupLinkedChildrenByParent(
+  children: readonly LinkedChildOrderRel[]
+): Map<string, LinkedChildOrderRel[]> {
+  const map = new Map<string, LinkedChildOrderRel[]>();
+  for (const child of children) {
+    if (!child.parent_order_id) continue;
+    const list = map.get(child.parent_order_id) ?? [];
+    list.push(child);
+    map.set(child.parent_order_id, list);
+  }
+  return map;
+}
+
 export function enrichTask(
   task: TaskWithOrder,
   packageMap: Map<string, PackageLookupItem>,
-  addonMap: Map<string, AddonLookupItem>
+  addonMap: Map<string, AddonLookupItem>,
+  backdropById: Map<string, BackdropLookupItem> = new Map(),
+  backdropByName: Map<string, BackdropLookupItem> = new Map(),
+  linkedChildrenByParentId: Map<string, LinkedChildOrderRel[]> = new Map()
 ): EnrichedTask {
   if (task.task_type !== "shoot") {
     return { ...task, shootMeta: null };
@@ -428,8 +508,9 @@ export function enrichTask(
     const pkgItem = order.order_items.find((i) => i.item_type === "package") ?? null;
     const addonItems = order.order_items.filter((i) => i.item_type === "addon");
     const pkgLookup = pkgItem ? packageMap.get(pkgItem.item_id) : undefined;
+    const linkedChildren = linkedChildrenByParentId.get(order.id) ?? [];
 
-    let requiresEditing = desc.includes("[EDITING]");
+    let requiresEditing = false;
     const addonSummary = addonItems.map((item) => {
       const addonLookup = addonMap.get(item.item_id);
       if (addonLookup?.requires_editing) {
@@ -440,11 +521,85 @@ export function enrichTask(
         : item.item_name_snapshot;
     });
 
-    const backdrops: ShootBackdropChip[] = order.order_backdrops.map((b) => ({
-      id: b.backdrop_id,
-      name: b.backdrop_name_snapshot,
-      hexColor: b.backdrops?.hex_color ?? "#D4D4D0",
-    }));
+    // Fallback check on base description (exclude appended child lines so voided children drop cleanly)
+    if (!requiresEditing) {
+      const baseDescLines = desc
+        .split("\n")
+        .filter((line) => !line.trim().startsWith("Mid-shoot Add-on"));
+      if (baseDescLines.some((line) => line.includes("[EDITING]"))) {
+        requiresEditing = true;
+      }
+    }
+
+    const backdrops: ShootBackdropChip[] = [];
+    const seenBdIds = new Set<string>();
+    const seenBdNames = new Set<string>();
+
+    // 1. Parent order backdrops
+    for (const b of order.order_backdrops) {
+      const normName = b.backdrop_name_snapshot.trim().toLowerCase();
+      const hex =
+        b.backdrops?.hex_color ??
+        backdropById.get(b.backdrop_id)?.hex_color ??
+        backdropByName.get(normName)?.hex_color ??
+        "#D4D4D0";
+      appendUniqueBackdrop(backdrops, seenBdIds, seenBdNames, {
+        id: b.backdrop_id,
+        name: b.backdrop_name_snapshot,
+        hexColor: hex,
+      });
+    }
+
+    // 2. Merge non-voided child order backdrops, add-ons, editing & extra pax
+    const midShootAddons: MidShootAddonEntry[] = [];
+    let extraMidShootPax = 0;
+
+    for (const child of linkedChildren) {
+      const childItems: string[] = [];
+      for (const item of child.order_items) {
+        if (item.item_type !== "addon") continue;
+        const addonLookup = addonMap.get(item.item_id);
+        if (addonLookup?.requires_editing) {
+          requiresEditing = true;
+        }
+        if (
+          addonLookup &&
+          addonLookup.category === "pax" &&
+          addonLookup.name.toLowerCase().includes("pax")
+        ) {
+          extraMidShootPax += item.quantity;
+        }
+        childItems.push(
+          item.quantity > 1
+            ? `${item.quantity}× ${item.item_name_snapshot}`
+            : item.item_name_snapshot
+        );
+      }
+
+      const childBackdropNames: string[] = [];
+      for (const b of child.order_backdrops) {
+        const normName = b.backdrop_name_snapshot.trim().toLowerCase();
+        const hex =
+          b.backdrops?.hex_color ??
+          backdropById.get(b.backdrop_id)?.hex_color ??
+          backdropByName.get(normName)?.hex_color ??
+          "#D4D4D0";
+        childBackdropNames.push(b.backdrop_name_snapshot);
+        appendUniqueBackdrop(backdrops, seenBdIds, seenBdNames, {
+          id: b.backdrop_id,
+          name: b.backdrop_name_snapshot,
+          hexColor: hex,
+        });
+      }
+
+      if (childItems.length > 0 || childBackdropNames.length > 0) {
+        midShootAddons.push({
+          orderNo: child.order_no,
+          items: childItems,
+          backdrops: childBackdropNames,
+        });
+      }
+    }
 
     const printsSummary = pkgLookup
       ? buildPrintsSummaryFromCounts(
@@ -466,12 +621,14 @@ export function enrichTask(
         packageName: pkgItem?.item_name_snapshot ?? null,
         bookingType: order.booking_type,
         totalPax: order.total_pax,
+        extraMidShootPax,
         sessionAt: order.session_at,
         backdrops,
         printsSummary,
         perksSummary: pkgLookup?.perks_summary ?? null,
         freebies,
         addonSummary,
+        midShootAddons,
         requiresEditing,
       },
     };
@@ -485,12 +642,37 @@ export function enrichTask(
   const freebiesLine = extractDescriptionField(desc, "Freebies/Vouchers:");
   const perksLine = extractDescriptionField(desc, "Perks:");
 
-  const backdropNames = backdropLine
-    ? backdropLine
-        .split(",")
-        .map((n) => n.trim())
-        .filter(Boolean)
-    : [];
+  const backdrops: ShootBackdropChip[] = [];
+  const seenBdIds = new Set<string>();
+  const seenBdNames = new Set<string>();
+
+  const pushFallbackBackdrop = (name: string, idx: number, prefix: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const lookup = backdropByName.get(trimmed.toLowerCase());
+    appendUniqueBackdrop(backdrops, seenBdIds, seenBdNames, {
+      id: lookup?.id ?? `${prefix}-${idx}-${trimmed}`,
+      name: lookup?.name ?? trimmed,
+      hexColor: lookup?.hex_color ?? "#D4D4D0",
+    });
+  };
+
+  if (backdropLine) {
+    backdropLine
+      .split(",")
+      .forEach((name, idx) => pushFallbackBackdrop(name, idx, "fallback"));
+  }
+
+  // Parse any appended "Mid-shoot Add-on (...): ... | Backdrops: ..." lines too
+  const midShootAddons: MidShootAddonEntry[] = [];
+  extractMidShootAddons(desc).forEach((line, lineIdx) => {
+    const entry = parseMidShootAddonLine(line);
+    if (!entry) return;
+    midShootAddons.push(entry);
+    entry.backdrops.forEach((name, bdIdx) =>
+      pushFallbackBackdrop(name, bdIdx, `fallback-ms-${lineIdx}`)
+    );
+  });
 
   let packageName: string | null = null;
   let printsSummary: string | null = "Soft copy";
@@ -511,12 +693,9 @@ export function enrichTask(
       packageName,
       bookingType: null,
       totalPax: null,
+      extraMidShootPax: 0,
       sessionAt: null,
-      backdrops: backdropNames.map((name, idx) => ({
-        id: `fallback-${idx}-${name}`,
-        name,
-        hexColor: "#D4D4D0",
-      })),
+      backdrops,
       printsSummary,
       perksSummary: perksLine,
       freebies: freebiesLine
@@ -531,6 +710,7 @@ export function enrichTask(
             .map((s) => s.trim())
             .filter(Boolean)
         : [],
+      midShootAddons,
       requiresEditing: desc.includes("[EDITING]"),
     },
   };
@@ -695,6 +875,29 @@ export function formatKanbanError(err: unknown): string {
   return "Something went wrong. Please try again.";
 }
 
+export function formatShortOrderNo(orderNo: string): string {
+  const match = /-(\d+)$/.exec(orderNo.trim());
+  if (match) return `#${match[1]}`;
+  return orderNo.trim();
+}
+
+export function stripQaSeedTag(text: string | null | undefined): string {
+  if (!text) return "";
+  return text
+    .replace(/\s*\[QA_SEED\]\s*/g, " ")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export function extractMidShootAddons(description: string | null | undefined): string[] {
+  if (!description) return [];
+  return description
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("Mid-shoot Add-on"));
+}
+
 export function compareTasksForDisplay(a: EnrichedTask, b: EnrichedTask): number {
   if (a.scheduled_date !== b.scheduled_date) {
     return a.scheduled_date < b.scheduled_date ? -1 : 1;
@@ -706,4 +909,11 @@ export function compareTasksForDisplay(a: EnrichedTask, b: EnrichedTask): number
   }
   if (a.position !== b.position) return a.position - b.position;
   return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+}
+
+export function compareTasksShootsFirst(a: EnrichedTask, b: EnrichedTask): number {
+  const aIsShoot = a.task_type === "shoot";
+  const bIsShoot = b.task_type === "shoot";
+  if (aIsShoot !== bIsShoot) return aIsShoot ? -1 : 1;
+  return compareTasksForDisplay(a, b);
 }

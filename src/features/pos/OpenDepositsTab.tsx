@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type FormEvent } from "react";
-import { CalendarClock, Loader2, Wallet, WifiOff } from "lucide-react";
+import { CalendarClock, Loader2, Plus, Wallet, WifiOff } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -32,6 +32,7 @@ interface OpenDepositsTabProps {
   staffNameById: Map<string, string>;
   isOnline: boolean;
   onPaymentRecorded: () => Promise<void>;
+  onStartLinkedAddon: (order: OrderWithRelations) => void;
 }
 
 export function OpenDepositsTab({
@@ -40,6 +41,7 @@ export function OpenDepositsTab({
   staffNameById,
   isOnline,
   onPaymentRecorded,
+  onStartLinkedAddon,
 }: OpenDepositsTabProps) {
   const [selectedOrder, setSelectedOrder] =
     useState<OrderWithRelations | null>(null);
@@ -333,21 +335,35 @@ export function OpenDepositsTab({
                   )}
                 </div>
 
-                <Button
-                  type="button"
-                  onClick={() => openSettleDialog(order)}
-                  disabled={!isOnline}
-                  className="mt-1 min-h-11 w-full rounded-md bg-primary text-primary-foreground hover:bg-[#75171A]"
-                >
-                  {!isOnline ? (
-                    <>
-                      <WifiOff className="size-4" />
-                      Offline — Reconnect to Settle
-                    </>
-                  ) : (
-                    `Settle Balance · ${formatCurrency(remaining)}`
+                <div className="mt-1 flex flex-col gap-2 sm:flex-row">
+                  {order.parent_order_id === null && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => onStartLinkedAddon(order)}
+                      disabled={!isOnline}
+                      className="min-h-11 shrink-0 rounded-md border-border bg-card px-3.5 text-xs font-semibold text-foreground hover:bg-secondary"
+                    >
+                      <Plus className="size-3.5" strokeWidth={1.75} />
+                      Add-on
+                    </Button>
                   )}
-                </Button>
+                  <Button
+                    type="button"
+                    onClick={() => openSettleDialog(order)}
+                    disabled={!isOnline}
+                    className="min-h-11 flex-1 rounded-md bg-primary text-primary-foreground hover:bg-[#75171A]"
+                  >
+                    {!isOnline ? (
+                      <>
+                        <WifiOff className="size-4" />
+                        Offline — Reconnect to Settle
+                      </>
+                    ) : (
+                      `Settle Balance · ${formatCurrency(remaining)}`
+                    )}
+                  </Button>
+                </div>
               </Card>
             );
           })}

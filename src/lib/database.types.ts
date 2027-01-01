@@ -333,6 +333,7 @@ export type Database = {
           id_verified: boolean
           notes: string | null
           order_no: string
+          parent_order_id: string | null
           payment_method: string
           payment_status: string
           session_at: string
@@ -358,6 +359,7 @@ export type Database = {
           id_verified?: boolean
           notes?: string | null
           order_no: string
+          parent_order_id?: string | null
           payment_method: string
           payment_status: string
           session_at?: string
@@ -382,6 +384,7 @@ export type Database = {
           id_verified?: boolean
           notes?: string | null
           order_no?: string
+          parent_order_id?: string | null
           payment_method?: string
           payment_status?: string
           session_at?: string
@@ -400,6 +403,13 @@ export type Database = {
             columns: ["created_by"]
             isOneToOne: false
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "orders_parent_order_id_fkey"
+            columns: ["parent_order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
             referencedColumns: ["id"]
           },
           {
@@ -1198,6 +1208,7 @@ export type Database = {
           p_manual_discount_amount?: number
           p_notes?: string
           p_package_id?: string
+          p_parent_order_id?: string
           p_payment_method?: string
           p_payment_status?: string
           p_promotion_ids?: string[]
@@ -1251,6 +1262,26 @@ export type Database = {
       get_dashboard_summary: {
         Args: { p_end: string; p_start: string }
         Returns: Json
+      }
+      get_linkable_pos_orders: {
+        Args: { p_search?: string }
+        Returns: {
+          allow_promotions: boolean
+          allowed_backdrop_ids: string[] | null
+          booking_type: string
+          customer_name: string
+          existing_backdrop_ids: string[]
+          existing_extra_backdrop_qty: number
+          id: string
+          included_backdrops_limit: number | null
+          order_no: string
+          package_id: string | null
+          package_name: string | null
+          payment_status: string
+          session_at: string
+          total_pax: number
+          work_date: string
+        }[]
       }
       get_staff_directory: {
         Args: Record<PropertyKey, never>

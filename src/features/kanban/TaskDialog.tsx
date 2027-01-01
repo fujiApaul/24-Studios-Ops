@@ -375,7 +375,9 @@ function TaskDialogBody({
           </p>
           <p className="font-semibold text-foreground">
             {task.shootMeta.customerName}
-            {task.shootMeta.totalPax ? ` · ${task.shootMeta.totalPax} pax` : ""}
+            {task.shootMeta.totalPax
+              ? ` · ${task.shootMeta.totalPax} pax${task.shootMeta.extraMidShootPax > 0 ? ` (+${task.shootMeta.extraMidShootPax} mid-shoot)` : ""}`
+              : ""}
           </p>
         </div>
 
@@ -440,6 +442,24 @@ function TaskDialogBody({
           <p className="text-xs text-foreground">
             {task.shootMeta.addonSummary.join(" · ")}
           </p>
+        </div>
+      )}
+
+      {task.shootMeta.midShootAddons.length > 0 && (
+        <div>
+          <p className="mb-0.5 text-[10px] font-semibold tracking-wider text-brand uppercase">
+            Mid-shoot Add-ons
+          </p>
+          <div className="space-y-0.5 text-xs text-foreground">
+            {task.shootMeta.midShootAddons.map((entry, idx) => (
+              <p key={`${entry.orderNo}-${idx}`}>
+                <span className="font-mono text-[11px] font-semibold text-muted-foreground tabular-nums">
+                  {entry.orderNo}:
+                </span>{" "}
+                {entry.items.length > 0 ? entry.items.join(", ") : "Backdrop update"}
+              </p>
+            ))}
+          </div>
         </div>
       )}
 

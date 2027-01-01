@@ -44,16 +44,20 @@ import { resolveStaffScheduleColor } from "@/features/attendance/scheduleColors"
 import { DailyProgressStrip } from "@/features/kanban/DailyProgressStrip";
 import { TaskDialog } from "@/features/kanban/TaskDialog";
 import {
+  LINKED_CHILD_ORDER_SELECT,
   TASK_SELECT_WITH_ORDER,
   computeDailyProgress,
   computeSlaInfo,
   enrichTask,
   formatKanbanError,
   getStaffInitials,
+  groupLinkedChildrenByParent,
   studioYmdEndIso,
   studioYmdStartIso,
   type AddonLookupItem,
+  type BackdropLookupItem,
   type EnrichedTask,
+  type LinkedChildOrderRel,
   type PackageLookupItem,
   type TaskRow,
   type TaskWithOrder,
@@ -90,11 +94,13 @@ export function CompletedTasksLogPage() {
   const [page, setPage] = useState(0);
 
   const [rows, setRows] = useState<TaskWithOrder[]>([]);
+  const [linkedChildren, setLinkedChildren] = useState<LinkedChildOrderRel[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [progressTasks, setProgressTasks] = useState<TaskRow[]>([]);
   const [staffDirectory, setStaffDirectory] = useState<StaffDirectoryEntry[]>([]);
   const [packages, setPackages] = useState<PackageLookupItem[]>([]);
   const [addons, setAddons] = useState<AddonLookupItem[]>([]);
+  const [backdrops, setBackdrops] = useState<BackdropLookupItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -114,6 +120,18 @@ export function CompletedTasksLogPage() {
   const addonMap = useMemo(
     () => new Map(addons.map((a) => [a.id, a])),
     [addons]
+  );
+  const backdropById = useMemo(
+    () => new Map(backdrops.map((b) => [b.id, b])),
+    [backdrops]
+  );
+  const backdropByName = useMemo(
+    () => new Map(backdrops.map((b) => [b.name.trim().toLowerCase(), b])),
+    [backdrops]
+  );
+  const linkedChildrenByParentId = useMemo(
+    () => groupLinkedChildrenByParent(linkedChildren),
+    [linkedChildren]
   );
   const staffById = useMemo(
     () => new Map(staffDirectory.map((s) => [s.id, s])),
@@ -180,36 +198,61 @@ export function CompletedTasksLogPage() {
       const staffPromise = supabase.rpc("get_staff_directory");
 
       if (!catalogLoadedRef.current) {
-        const [logRes, progRes, staffRes, pkgRes, addonRes] = await Promise.all([
-          query,
-          progressPromise,
-          staffPromise,
-          supabase
-            .from("packages")
-            .select(
-              "id, name, duration_mins, included_strips, included_polaroids, included_postcards, perks_summary"
-            ),
-          supabase.from("addons").select("id, name, requires_editing"),
-        ]);
+        const [logRes, progRes, staffRes, pkgRes, addonRes, bdRes] =
+          await Promise.all([
+            query,
+            progressPromise,
+            staffPromise,
+            supabase
+              .from("packages")
+              .select(
+                "id, name, duration_mins, included_strips, included_polaroids, included_postcards, perks_summary"
+              ),
+            supabase
+              .from("addons")
+              .select("id, name, category, requires_editing"),
+            supabase.from("backdrops").select("id, name, hex_color"),
+          ]);
 
         const firstErr =
           logRes.error ??
           progRes.error ??
           staffRes.error ??
           pkgRes.error ??
-          addonRes.error;
+          addonRes.error ??
+          bdRes.error;
 
         if (firstErr) {
           setError(formatKanbanError(firstErr));
           return;
         }
 
-        setRows((logRes.data ?? []) as unknown as TaskWithOrder[]);
+        const loadedRows = (logRes.data ?? []) as unknown as TaskWithOrder[];
+        const parentIds = Array.from(
+          new Set(
+            loadedRows
+              .map((r) => r.order_id)
+              .filter((id): id is string => typeof id === "string" && id.length > 0)
+          )
+        );
+        const childRes =
+          parentIds.length > 0
+            ? await supabase
+                .from("orders")
+                .select(LINKED_CHILD_ORDER_SELECT)
+                .in("parent_order_id", parentIds)
+                .neq("payment_status", "voided")
+                .order("created_at", { ascending: true })
+            : { data: [] };
+
+        setRows(loadedRows);
+        setLinkedChildren((childRes.data ?? []) as unknown as LinkedChildOrderRel[]);
         setTotalCount(logRes.count ?? 0);
         setProgressTasks(progRes.data ?? []);
         setStaffDirectory(staffRes.data ?? []);
         setPackages(pkgRes.data ?? []);
         setAddons(addonRes.data ?? []);
+        setBackdrops(bdRes.data ?? []);
         catalogLoadedRef.current = true;
         setNowMs(Date.now());
         return;
@@ -227,7 +270,26 @@ export function CompletedTasksLogPage() {
         return;
       }
 
-      setRows((logRes.data ?? []) as unknown as TaskWithOrder[]);
+      const loadedRows = (logRes.data ?? []) as unknown as TaskWithOrder[];
+      const parentIds = Array.from(
+        new Set(
+          loadedRows
+            .map((r) => r.order_id)
+            .filter((id): id is string => typeof id === "string" && id.length > 0)
+        )
+      );
+      const childRes =
+        parentIds.length > 0
+          ? await supabase
+              .from("orders")
+              .select(LINKED_CHILD_ORDER_SELECT)
+              .in("parent_order_id", parentIds)
+              .neq("payment_status", "voided")
+              .order("created_at", { ascending: true })
+          : { data: [] };
+
+      setRows(loadedRows);
+      setLinkedChildren((childRes.data ?? []) as unknown as LinkedChildOrderRel[]);
       setTotalCount(logRes.count ?? 0);
       setProgressTasks(progRes.data ?? []);
       setStaffDirectory(staffRes.data ?? []);
@@ -286,17 +348,21 @@ export function CompletedTasksLogPage() {
         const staffPromise = supabase.rpc("get_staff_directory");
 
         if (!catalogLoadedRef.current) {
-          const [logRes, progRes, staffRes, pkgRes, addonRes] = await Promise.all([
-            query,
-            progressPromise,
-            staffPromise,
-            supabase
-              .from("packages")
-              .select(
-                "id, name, duration_mins, included_strips, included_polaroids, included_postcards, perks_summary"
-              ),
-            supabase.from("addons").select("id, name, requires_editing"),
-          ]);
+          const [logRes, progRes, staffRes, pkgRes, addonRes, bdRes] =
+            await Promise.all([
+              query,
+              progressPromise,
+              staffPromise,
+              supabase
+                .from("packages")
+                .select(
+                  "id, name, duration_mins, included_strips, included_polaroids, included_postcards, perks_summary"
+                ),
+              supabase
+                .from("addons")
+                .select("id, name, category, requires_editing"),
+              supabase.from("backdrops").select("id, name, hex_color"),
+            ]);
 
           if (!active) return;
 
@@ -305,19 +371,42 @@ export function CompletedTasksLogPage() {
             progRes.error ??
             staffRes.error ??
             pkgRes.error ??
-            addonRes.error;
+            addonRes.error ??
+            bdRes.error;
 
           if (firstErr) {
             setError(formatKanbanError(firstErr));
             return;
           }
 
-          setRows((logRes.data ?? []) as unknown as TaskWithOrder[]);
+          const loadedRows = (logRes.data ?? []) as unknown as TaskWithOrder[];
+          const parentIds = Array.from(
+            new Set(
+              loadedRows
+                .map((r) => r.order_id)
+                .filter((id): id is string => typeof id === "string" && id.length > 0)
+            )
+          );
+          const childRes =
+            parentIds.length > 0
+              ? await supabase
+                  .from("orders")
+                  .select(LINKED_CHILD_ORDER_SELECT)
+                  .in("parent_order_id", parentIds)
+                  .neq("payment_status", "voided")
+                  .order("created_at", { ascending: true })
+              : { data: [] };
+
+          if (!active) return;
+
+          setRows(loadedRows);
+          setLinkedChildren((childRes.data ?? []) as unknown as LinkedChildOrderRel[]);
           setTotalCount(logRes.count ?? 0);
           setProgressTasks(progRes.data ?? []);
           setStaffDirectory(staffRes.data ?? []);
           setPackages(pkgRes.data ?? []);
           setAddons(addonRes.data ?? []);
+          setBackdrops(bdRes.data ?? []);
           catalogLoadedRef.current = true;
           setError(null);
           setNowMs(Date.now());
@@ -338,7 +427,28 @@ export function CompletedTasksLogPage() {
           return;
         }
 
-        setRows((logRes.data ?? []) as unknown as TaskWithOrder[]);
+        const loadedRows = (logRes.data ?? []) as unknown as TaskWithOrder[];
+        const parentIds = Array.from(
+          new Set(
+            loadedRows
+              .map((r) => r.order_id)
+              .filter((id): id is string => typeof id === "string" && id.length > 0)
+          )
+        );
+        const childRes =
+          parentIds.length > 0
+            ? await supabase
+                .from("orders")
+                .select(LINKED_CHILD_ORDER_SELECT)
+                .in("parent_order_id", parentIds)
+                .neq("payment_status", "voided")
+                .order("created_at", { ascending: true })
+            : { data: [] };
+
+        if (!active) return;
+
+        setRows(loadedRows);
+        setLinkedChildren((childRes.data ?? []) as unknown as LinkedChildOrderRel[]);
         setTotalCount(logRes.count ?? 0);
         setProgressTasks(progRes.data ?? []);
         setStaffDirectory(staffRes.data ?? []);
@@ -362,8 +472,18 @@ export function CompletedTasksLogPage() {
   }, [page, startDate, endDate, typeFilter, staffFilter, searchQuery]);
 
   const enrichedRows = useMemo(
-    () => rows.map((row) => enrichTask(row, packageMap, addonMap)),
-    [rows, packageMap, addonMap]
+    () =>
+      rows.map((row) =>
+        enrichTask(
+          row,
+          packageMap,
+          addonMap,
+          backdropById,
+          backdropByName,
+          linkedChildrenByParentId
+        )
+      ),
+    [rows, packageMap, addonMap, backdropById, backdropByName, linkedChildrenByParentId]
   );
 
   const dailyProgress = useMemo(

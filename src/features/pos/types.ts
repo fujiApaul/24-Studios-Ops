@@ -14,6 +14,9 @@ export type StudioSettingsRow = Tables<"studio_settings">;
 export type ActivePromotion =
   Database["public"]["Functions"]["get_active_promotions"]["Returns"][number];
 
+export type LinkablePosOrder =
+  Database["public"]["Functions"]["get_linkable_pos_orders"]["Returns"][number];
+
 export const PACKAGE_CATEGORIES = [
   { value: "solo_duo", label: "Solo to Duo" },
   { value: "group", label: "Group" },
@@ -132,11 +135,13 @@ export interface OrderWithRelations extends OrderRow {
 export interface CreatePosOrderResponse {
   order_id: string;
   order_no: string;
+  parent_order_id: string | null;
   subtotal_amount: number;
   discount_amount: number;
   total_amount: number;
   amount_paid: number;
   task_id: string | null;
+  parent_task_updated: boolean;
 }
 
 export interface RecordOrderPaymentResponse {
@@ -165,11 +170,14 @@ export function parseCreatePosOrderResponse(
   return {
     order_id: raw.order_id,
     order_no: raw.order_no,
+    parent_order_id:
+      typeof raw.parent_order_id === "string" ? raw.parent_order_id : null,
     subtotal_amount: toFiniteNumber(raw.subtotal_amount),
     discount_amount: toFiniteNumber(raw.discount_amount),
     total_amount: toFiniteNumber(raw.total_amount),
     amount_paid: toFiniteNumber(raw.amount_paid),
     task_id: typeof raw.task_id === "string" ? raw.task_id : null,
+    parent_task_updated: raw.parent_task_updated === true,
   };
 }
 
@@ -216,43 +224,116 @@ export interface BackdropRequirement {
   needsTypeUnlock: boolean;
   typeUnlockReason: string;
   extraBackdropsNeeded: number;
+  remainingFreeSlots: number | null;
+  unlimitedSolid: boolean;
 }
 
 /**
  * Computes required "Additional Backdrop Color" units matching `create_pos_order`
- * in supabase/migrations/0001_init.sql.
+ * across all 3 modes: normal package, linked add-on order, and standalone add-on-only.
  */
 export function computeExtraBackdropsNeeded(
   pkg: PackageRow | null,
-  selectedBackdrops: BackdropRow[]
+  selectedBackdrops: BackdropRow[],
+  linkedParent: LinkablePosOrder | null = null
 ): BackdropRequirement {
-  const limitOverage =
-    pkg && pkg.included_backdrops_limit !== null
-      ? Math.max(0, selectedBackdrops.length - pkg.included_backdrops_limit)
-      : 0;
+  // Mode 1: Normal package order
+  if (pkg !== null) {
+    const allowedIds = pkg.allowed_backdrop_ids;
+    const hasRestrictedAllowed = Boolean(allowedIds && allowedIds.length > 0);
+    const limitOverage =
+      pkg.included_backdrops_limit !== null
+        ? Math.max(0, selectedBackdrops.length - pkg.included_backdrops_limit)
+        : 0;
 
-  let needsTypeUnlock = false;
-  let typeUnlockReason = "";
+    let needsTypeUnlock = false;
+    let typeUnlockReason = "";
 
-  for (const bd of selectedBackdrops) {
-    if (pkg?.allowed_backdrop_ids && pkg.allowed_backdrop_ids.length > 0) {
-      if (!pkg.allowed_backdrop_ids.includes(bd.id)) {
+    for (const bd of selectedBackdrops) {
+      if (hasRestrictedAllowed && allowedIds) {
+        if (!allowedIds.includes(bd.id)) {
+          needsTypeUnlock = true;
+          typeUnlockReason = `"${bd.name}" is outside ${pkg.name}'s included backdrop(s).`;
+          break;
+        }
+      } else if (bd.backdrop_type === "themed") {
         needsTypeUnlock = true;
-        typeUnlockReason = `"${bd.name}" is outside ${pkg.name}'s included backdrop(s).`;
+        typeUnlockReason = `Themed backdrop "${bd.name}" requires the additional backdrop add-on.`;
         break;
       }
-    } else if (bd.backdrop_type === "themed") {
-      needsTypeUnlock = true;
-      typeUnlockReason = `Themed backdrop "${bd.name}" requires the additional backdrop add-on.`;
-      break;
     }
+
+    return {
+      limitOverage,
+      needsTypeUnlock,
+      typeUnlockReason,
+      extraBackdropsNeeded: Math.max(limitOverage, needsTypeUnlock ? 1 : 0),
+      remainingFreeSlots: pkg.included_backdrops_limit,
+      unlimitedSolid:
+        pkg.included_backdrops_limit === null && !hasRestrictedAllowed,
+    };
   }
 
+  // Mode 2: Linked mid-shoot add-on order
+  if (linkedParent !== null) {
+    const hasParentPkg = linkedParent.package_id !== null;
+    const allowedIds = linkedParent.allowed_backdrop_ids;
+    const hasRestrictedAllowed = Boolean(allowedIds && allowedIds.length > 0);
+    const isUnlimited =
+      hasParentPkg && linkedParent.included_backdrops_limit === null;
+
+    const remainingFreeSlots = isUnlimited
+      ? null
+      : hasParentPkg
+        ? Math.max(
+            0,
+            (linkedParent.included_backdrops_limit ?? 0) +
+              linkedParent.existing_extra_backdrop_qty -
+              linkedParent.existing_backdrop_ids.length
+          )
+        : 0;
+
+    const limitOverage =
+      remainingFreeSlots !== null
+        ? Math.max(0, selectedBackdrops.length - remainingFreeSlots)
+        : 0;
+
+    let needsTypeUnlock = false;
+    let typeUnlockReason = "";
+
+    for (const bd of selectedBackdrops) {
+      if (hasParentPkg && hasRestrictedAllowed && allowedIds) {
+        if (!allowedIds.includes(bd.id)) {
+          needsTypeUnlock = true;
+          typeUnlockReason = `"${bd.name}" is outside ${linkedParent.package_name ?? "parent package"}'s included backdrop(s).`;
+          break;
+        }
+      } else if (bd.backdrop_type === "themed") {
+        needsTypeUnlock = true;
+        typeUnlockReason = `Themed backdrop "${bd.name}" requires the additional backdrop add-on.`;
+        break;
+      }
+    }
+
+    return {
+      limitOverage,
+      needsTypeUnlock,
+      typeUnlockReason,
+      extraBackdropsNeeded: Math.max(limitOverage, needsTypeUnlock ? 1 : 0),
+      remainingFreeSlots,
+      unlimitedSolid: isUnlimited && !hasRestrictedAllowed,
+    };
+  }
+
+  // Mode 3: Standalone add-on-only order (zero free included backdrops)
+  const limitOverage = selectedBackdrops.length;
   return {
     limitOverage,
-    needsTypeUnlock,
-    typeUnlockReason,
-    extraBackdropsNeeded: Math.max(limitOverage, needsTypeUnlock ? 1 : 0),
+    needsTypeUnlock: false,
+    typeUnlockReason: "",
+    extraBackdropsNeeded: limitOverage,
+    remainingFreeSlots: 0,
+    unlimitedSolid: false,
   };
 }
 

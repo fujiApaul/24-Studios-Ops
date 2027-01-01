@@ -2,10 +2,12 @@ import { useMemo, useRef, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
   Ban,
+  CornerDownRight,
   Download,
   Eye,
   Gift,
   Loader2,
+  Plus,
   Search,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -63,6 +65,7 @@ interface OrdersHistoryTabProps {
   isAdmin: boolean;
   isOnline: boolean;
   onOrderVoided: () => Promise<void>;
+  onStartLinkedAddon: (order: OrderWithRelations) => void;
 }
 
 function formatCompactPaymentMethod(method: string): string {
@@ -134,7 +137,9 @@ export function OrdersHistoryTab({
   isAdmin,
   isOnline,
   onOrderVoided,
+  onStartLinkedAddon,
 }: OrdersHistoryTabProps) {
+  const studioToday = getStudioToday();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [bookingFilter, setBookingFilter] = useState<string>("all");
@@ -147,6 +152,53 @@ export function OrdersHistoryTab({
   const [voidError, setVoidError] = useState<string | null>(null);
   const [voiding, setVoiding] = useState(false);
   const voidInFlightRef = useRef(false);
+
+  const orderById = useMemo(
+    () => new Map(orders.map((order) => [order.id, order])),
+    [orders]
+  );
+
+  const linkedChildrenByParentId = useMemo(() => {
+    const map = new Map<string, OrderWithRelations[]>();
+    for (const order of orders) {
+      if (!order.parent_order_id || order.payment_status === "voided") continue;
+      const existing = map.get(order.parent_order_id) ?? [];
+      existing.push(order);
+      map.set(order.parent_order_id, existing);
+    }
+    return map;
+  }, [orders]);
+
+  const getMergedBackdrops = (order: OrderWithRelations) => {
+    const seen = new Set<string>();
+    const merged: { id: string; name: string; hexColor: string }[] = [];
+    const appendFrom = (source: OrderWithRelations) => {
+      for (const bd of source.order_backdrops) {
+        if (seen.has(bd.backdrop_id)) continue;
+        seen.add(bd.backdrop_id);
+        merged.push({
+          id: bd.backdrop_id,
+          name: bd.backdrop_name_snapshot,
+          hexColor: bd.backdrops?.hex_color ?? "#E5E5E3",
+        });
+      }
+    };
+    appendFrom(order);
+    const children = linkedChildrenByParentId.get(order.id) ?? [];
+    for (const child of children) {
+      appendFrom(child);
+    }
+    return merged;
+  };
+
+  const canAddLinkedAddon = (order: OrderWithRelations): boolean => {
+    if (order.parent_order_id !== null || order.payment_status === "voided") {
+      return false;
+    }
+    return (
+      order.work_date === studioToday || order.payment_status === "deposit"
+    );
+  };
 
   const filteredOrders = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -375,6 +427,12 @@ export function OrdersHistoryTab({
               <TableBody>
                 {filteredOrders.map((order) => {
                   const isVoided = order.payment_status === "voided";
+                  const parentOrder = order.parent_order_id
+                    ? (orderById.get(order.parent_order_id) ?? null)
+                    : null;
+                  const linkedChildren =
+                    linkedChildrenByParentId.get(order.id) ?? [];
+                  const mergedBackdrops = getMergedBackdrops(order);
                   const sortedPayments = [...order.order_payments].sort(
                     (a, b) =>
                       new Date(a.paid_at).getTime() -
@@ -395,6 +453,29 @@ export function OrdersHistoryTab({
                         <p className="text-[11px] text-muted-foreground">
                           {formatStudioDate(order.work_date)}
                         </p>
+                        {order.parent_order_id && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (parentOrder) setDetailOrder(parentOrder);
+                            }}
+                            className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground hover:underline"
+                          >
+                            <CornerDownRight className="size-3 shrink-0" strokeWidth={1.75} />
+                            <span>
+                              Add-on for{" "}
+                              <span className="font-mono tabular-nums">
+                                {parentOrder?.order_no ?? "parent order"}
+                              </span>
+                            </span>
+                          </button>
+                        )}
+                        {linkedChildren.length > 0 && (
+                          <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
+                            +{linkedChildren.length} linked{" "}
+                            {linkedChildren.length === 1 ? "add-on" : "add-ons"}
+                          </p>
+                        )}
                       </TableCell>
                       <TableCell className="px-3 py-3">
                         <p className="font-medium text-foreground">
@@ -418,33 +499,30 @@ export function OrdersHistoryTab({
                         >
                           {formatCompactOrderItems(order.order_items)}
                         </p>
-                        {(order.order_backdrops.length > 0 ||
+                        {(mergedBackdrops.length > 0 ||
                           order.order_promotions.some(
                             (pr) => pr.freebie_snapshot
                           )) && (
                           <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-muted-foreground">
-                            {order.order_backdrops.length > 0 && (
+                            {mergedBackdrops.length > 0 && (
                               <span
-                                title={order.order_backdrops
-                                  .map((bd) => bd.backdrop_name_snapshot)
+                                title={mergedBackdrops
+                                  .map((bd) => bd.name)
                                   .join(", ")}
                                 className="inline-flex items-center gap-1"
                               >
-                                {order.order_backdrops
-                                  .slice(0, 4)
-                                  .map((bd) => (
-                                    <span
-                                      key={bd.id}
-                                      className="size-2.5 shrink-0 rounded-full ring-1 ring-black/15"
-                                      style={{
-                                        backgroundColor:
-                                          bd.backdrops?.hex_color ?? "#E5E5E3",
-                                      }}
-                                    />
-                                  ))}
-                                {order.order_backdrops.length > 4 && (
-                                  <span className="text-[10px] font-medium tabular-nums">
-                                    +{order.order_backdrops.length - 4}
+                                {mergedBackdrops.slice(0, 5).map((bd) => (
+                                  <span
+                                    key={bd.id}
+                                    className="size-2.5 shrink-0 rounded-full ring-1 ring-black/15"
+                                    style={{
+                                      backgroundColor: bd.hexColor,
+                                    }}
+                                  />
+                                ))}
+                                {mergedBackdrops.length > 5 && (
+                                  <span className="rounded bg-secondary px-1 text-[10px] font-medium text-muted-foreground tabular-nums">
+                                    +{mergedBackdrops.length - 5}
                                   </span>
                                 )}
                               </span>
@@ -533,6 +611,19 @@ export function OrdersHistoryTab({
                       </TableCell>
                       <TableCell className="px-4 py-3 text-right">
                         <div className="inline-flex items-center gap-1.5">
+                          {canAddLinkedAddon(order) && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => onStartLinkedAddon(order)}
+                              disabled={!isOnline}
+                              className="min-h-9 rounded-md border-border text-xs"
+                            >
+                              <Plus className="size-3.5" strokeWidth={1.75} />
+                              Add-on
+                            </Button>
+                          )}
                           <Button
                             type="button"
                             variant="outline"
@@ -569,6 +660,11 @@ export function OrdersHistoryTab({
           <div className="space-y-3 lg:hidden">
             {filteredOrders.map((order) => {
               const isVoided = order.payment_status === "voided";
+              const parentOrder = order.parent_order_id
+                ? (orderById.get(order.parent_order_id) ?? null)
+                : null;
+              const linkedChildren =
+                linkedChildrenByParentId.get(order.id) ?? [];
               return (
                 <Card
                   key={order.id}
@@ -585,6 +681,23 @@ export function OrdersHistoryTab({
                         </span>
                         <PaymentStatusBadge status={order.payment_status} />
                       </div>
+                      {order.parent_order_id && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (parentOrder) setDetailOrder(parentOrder);
+                          }}
+                          className="mt-1 inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground hover:underline"
+                        >
+                          <CornerDownRight className="size-3 shrink-0" strokeWidth={1.75} />
+                          <span>
+                            Add-on for{" "}
+                            <span className="font-mono tabular-nums">
+                              {parentOrder?.order_no ?? "parent order"}
+                            </span>
+                          </span>
+                        </button>
+                      )}
                       <p className="mt-1 font-semibold text-foreground">
                         {order.customer_name}
                       </p>
@@ -592,6 +705,8 @@ export function OrdersHistoryTab({
                         {getBookingTypeLabel(order.booking_type)} ·{" "}
                         {order.total_pax} pax ·{" "}
                         {formatStudioDate(order.work_date)}
+                        {linkedChildren.length > 0 &&
+                          ` · +${linkedChildren.length} linked ${linkedChildren.length === 1 ? "add-on" : "add-ons"}`}
                       </p>
                     </div>
                     <div className="shrink-0 text-right tabular-nums">
@@ -632,7 +747,20 @@ export function OrdersHistoryTab({
                       ))}
                     </div>
                   )}
-                  <div className="mt-3 flex items-center gap-2 border-t border-border pt-3">
+                  <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                    {canAddLinkedAddon(order) && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => onStartLinkedAddon(order)}
+                        disabled={!isOnline}
+                        className="min-h-10 rounded-md border-border text-xs"
+                      >
+                        <Plus className="size-3.5" />
+                        Add-on
+                      </Button>
+                    )}
                     <Button
                       type="button"
                       variant="outline"
@@ -763,29 +891,30 @@ export function OrdersHistoryTab({
                 </div>
               </div>
 
-              {/* Backdrops */}
-              {detailOrder.order_backdrops.length > 0 && (
-                <div className="space-y-1.5">
-                  <p className="section-kicker">Backdrops</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {detailOrder.order_backdrops.map((bd) => (
-                      <span
-                        key={bd.id}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium"
-                      >
+              {/* Backdrops (merged with non-voided linked add-on orders) */}
+              {(() => {
+                const detailBackdrops = getMergedBackdrops(detailOrder);
+                if (detailBackdrops.length === 0) return null;
+                return (
+                  <div className="space-y-1.5">
+                    <p className="section-kicker">Backdrops</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {detailBackdrops.map((bd) => (
                         <span
-                          className="size-3 rounded-full ring-1 ring-black/15"
-                          style={{
-                            backgroundColor:
-                              bd.backdrops?.hex_color ?? "#E5E5E3",
-                          }}
-                        />
-                        {bd.backdrop_name_snapshot}
-                      </span>
-                    ))}
+                          key={bd.id}
+                          className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium"
+                        >
+                          <span
+                            className="size-3 rounded-full ring-1 ring-black/15"
+                            style={{ backgroundColor: bd.hexColor }}
+                          />
+                          {bd.name}
+                        </span>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {/* Promotions */}
               {detailOrder.order_promotions.length > 0 && (
@@ -807,6 +936,96 @@ export function OrdersHistoryTab({
                         </span>
                       </div>
                     ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Linked Add-On Reference / Children */}
+              {detailOrder.parent_order_id && (
+                <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-background/60 px-3 py-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                    <CornerDownRight className="size-3.5 shrink-0" />
+                    Linked add-on for{" "}
+                    <strong className="font-mono text-foreground tabular-nums">
+                      {orderById.get(detailOrder.parent_order_id)?.order_no ??
+                        "parent order"}
+                    </strong>
+                  </span>
+                  {orderById.get(detailOrder.parent_order_id) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const parent = orderById.get(
+                          detailOrder.parent_order_id ?? ""
+                        );
+                        if (parent) setDetailOrder(parent);
+                      }}
+                      className="font-medium text-brand hover:underline"
+                    >
+                      View parent
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {(linkedChildrenByParentId.get(detailOrder.id) ?? []).length >
+                0 && (
+                <div className="space-y-1.5">
+                  <p className="section-kicker">
+                    Linked Add-on Orders (
+                    {(linkedChildrenByParentId.get(detailOrder.id) ?? []).length}
+                    )
+                  </p>
+                  <div className="divide-y divide-border rounded-md border border-border">
+                    {(linkedChildrenByParentId.get(detailOrder.id) ?? []).map(
+                      (child) => (
+                        <div
+                          key={child.id}
+                          className="flex items-center justify-between gap-2 px-3 py-2 text-xs tabular-nums"
+                        >
+                          <div className="min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => setDetailOrder(child)}
+                              className="font-mono font-semibold text-foreground hover:text-brand hover:underline"
+                            >
+                              {child.order_no}
+                            </button>
+                            <p className="truncate text-[11px] text-muted-foreground">
+                              {child.order_items
+                                .map((i) =>
+                                  i.quantity > 1
+                                    ? `${i.quantity}× ${i.item_name_snapshot}`
+                                    : i.item_name_snapshot
+                                )
+                                .join(", ")}
+                            </p>
+                            {child.order_backdrops.length > 0 && (
+                              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                {child.order_backdrops.map((bd) => (
+                                  <span
+                                    key={bd.id}
+                                    className="inline-flex items-center gap-1 text-[10px] text-muted-foreground"
+                                  >
+                                    <span
+                                      className="size-2 shrink-0 rounded-full ring-1 ring-black/15"
+                                      style={{
+                                        backgroundColor:
+                                          bd.backdrops?.hex_color ?? "#E5E5E3",
+                                      }}
+                                    />
+                                    {bd.backdrop_name_snapshot}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                          <span className="shrink-0 font-semibold text-foreground">
+                            {formatCurrency(child.total_amount)}
+                          </span>
+                        </div>
+                      )
+                    )}
                   </div>
                 </div>
               )}
@@ -988,6 +1207,24 @@ export function OrdersHistoryTab({
                   {formatCurrency(voidTarget.amount_paid)}
                 </p>
               </div>
+
+              {(linkedChildrenByParentId.get(voidTarget.id) ?? []).length >
+                0 && (
+                <div className="rounded-md border border-status-warning-border bg-status-warning-subtle px-3 py-2.5 text-xs text-status-warning">
+                  <p className="font-semibold">
+                    {(linkedChildrenByParentId.get(voidTarget.id) ?? []).length}{" "}
+                    linked add-on{" "}
+                    {(linkedChildrenByParentId.get(voidTarget.id) ?? [])
+                      .length === 1
+                      ? "order"
+                      : "orders"}{" "}
+                    exist
+                  </p>
+                  <p className="mt-0.5 opacity-90">
+                    Child add-on orders are separate transactions and will remain active unless voided individually.
+                  </p>
+                </div>
+              )}
 
               <div className="space-y-1.5">
                 <Label htmlFor="void-reason">

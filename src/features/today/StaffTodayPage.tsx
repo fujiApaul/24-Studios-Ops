@@ -21,7 +21,7 @@ import type { ShiftRow } from "@/features/attendance/types";
 import { TaskCard } from "@/features/kanban/TaskCard";
 import { TaskDialog } from "@/features/kanban/TaskDialog";
 import {
-  compareTasksForDisplay,
+  compareTasksShootsFirst,
   formatKanbanError,
   getFirstName,
   getShootStageMeta,
@@ -119,7 +119,7 @@ export function StaffTodayPage() {
       .filter(
         (t) => t.assignee_id === currentUserId && t.scheduled_date <= studioToday
       )
-      .sort(compareTasksForDisplay);
+      .sort(compareTasksShootsFirst);
   }, [activeTasks, currentUserId, studioToday]);
 
   const myDoneTodayCount = useMemo(() => {
@@ -132,7 +132,7 @@ export function StaffTodayPage() {
   const unassignedToday = useMemo(() => {
     return activeTasks
       .filter((t) => t.assignee_id === null && t.scheduled_date <= studioToday)
-      .sort(compareTasksForDisplay);
+      .sort(compareTasksShootsFirst);
   }, [activeTasks, studioToday]);
 
   const markBusy = (taskId: string, busy: boolean) => {
@@ -497,6 +497,7 @@ export function StaffTodayPage() {
                 busy={busyTaskIds.has(task.id)}
                 draggable={false}
                 alwaysShowActions
+                hideTodayPill
                 onSelect={(t) => {
                   setSelectedTask(t);
                   setDetailOpen(true);
@@ -557,6 +558,7 @@ export function StaffTodayPage() {
                   busy={busyTaskIds.has(task.id)}
                   draggable={false}
                   alwaysShowActions
+                  hideTodayPill
                   onSelect={(t) => {
                     setSelectedTask(t);
                     setDetailOpen(true);
