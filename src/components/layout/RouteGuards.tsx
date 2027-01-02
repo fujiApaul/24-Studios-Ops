@@ -91,3 +91,21 @@ export function RoleHomeRedirect() {
 
   return <Navigate to={getDefaultRouteForRole(profile?.role)} replace />;
 }
+
+export function FallbackRedirect() {
+  const { session, isActive, loading } = useAuth();
+
+  if (loading) {
+    return <AuthLoadingScreen />;
+  }
+
+  if (!session) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (!isActive) {
+    return <Navigate to="/pending-activation" replace />;
+  }
+
+  return <Navigate to="/today" replace />;
+}

@@ -1,31 +1,71 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "@/components/layout/AppShell";
 import { ModulePlaceholderPage } from "@/components/layout/ModulePlaceholderPage";
 import {
+  FallbackRedirect,
   PendingOnlyRoute,
   PublicOnlyRoute,
   RequireActiveAuth,
   RoleGuard,
   RoleHomeRedirect,
 } from "@/components/layout/RouteGuards";
+import { RouteLoadingFallback } from "@/components/layout/RouteLoadingFallback";
 import { Toaster } from "@/components/ui/sonner";
 import { APP_ROUTES } from "@/config/navigation";
 import { AttendancePage } from "@/features/attendance/AttendancePage";
-import { ShiftsPage } from "@/features/attendance/ShiftsPage";
 import { AuthProvider } from "@/features/auth/AuthProvider";
 import { LoginPage } from "@/features/auth/LoginPage";
 import { PendingActivationPage } from "@/features/auth/PendingActivationPage";
-import { DashboardPage } from "@/features/dashboard/DashboardPage";
-import { CompletedTasksLogPage } from "@/features/kanban/CompletedTasksLogPage";
 import { KanbanBoardPage } from "@/features/kanban/KanbanBoardPage";
-import { MyPayslipsPage } from "@/features/payroll/MyPayslipsPage";
-import { PayrollPreviewPage } from "@/features/payroll/PayrollPreviewPage";
-import { CatalogAdminPage } from "@/features/pos/CatalogAdminPage";
 import { PosPage } from "@/features/pos/PosPage";
-import { PromosAdminPage } from "@/features/pos/PromosAdminPage";
-import { SettingsPage } from "@/features/settings/SettingsPage";
-import { StaffPage } from "@/features/staff/StaffPage";
 import { StaffTodayPage } from "@/features/today/StaffTodayPage";
+
+const DashboardPage = lazy(() =>
+  import("@/features/dashboard/DashboardPage").then((m) => ({
+    default: m.DashboardPage,
+  }))
+);
+const ShiftsPage = lazy(() =>
+  import("@/features/attendance/ShiftsPage").then((m) => ({
+    default: m.ShiftsPage,
+  }))
+);
+const PayrollPreviewPage = lazy(() =>
+  import("@/features/payroll/PayrollPreviewPage").then((m) => ({
+    default: m.PayrollPreviewPage,
+  }))
+);
+const MyPayslipsPage = lazy(() =>
+  import("@/features/payroll/MyPayslipsPage").then((m) => ({
+    default: m.MyPayslipsPage,
+  }))
+);
+const StaffPage = lazy(() =>
+  import("@/features/staff/StaffPage").then((m) => ({
+    default: m.StaffPage,
+  }))
+);
+const SettingsPage = lazy(() =>
+  import("@/features/settings/SettingsPage").then((m) => ({
+    default: m.SettingsPage,
+  }))
+);
+const CatalogAdminPage = lazy(() =>
+  import("@/features/pos/CatalogAdminPage").then((m) => ({
+    default: m.CatalogAdminPage,
+  }))
+);
+const PromosAdminPage = lazy(() =>
+  import("@/features/pos/PromosAdminPage").then((m) => ({
+    default: m.PromosAdminPage,
+  }))
+);
+const CompletedTasksLogPage = lazy(() =>
+  import("@/features/kanban/CompletedTasksLogPage").then((m) => ({
+    default: m.CompletedTasksLogPage,
+  }))
+);
 
 export function App() {
   return (
@@ -57,27 +97,43 @@ export function App() {
               {APP_ROUTES.map((route) => {
                 const pageElement =
                   route.path === "/dashboard" ? (
-                    <DashboardPage />
+                    <Suspense fallback={<RouteLoadingFallback />}>
+                      <DashboardPage />
+                    </Suspense>
                   ) : route.path === "/pos" ? (
                     <PosPage />
                   ) : route.path === "/catalog" ? (
-                    <CatalogAdminPage />
+                    <Suspense fallback={<RouteLoadingFallback />}>
+                      <CatalogAdminPage />
+                    </Suspense>
                   ) : route.path === "/promotions" ? (
-                    <PromosAdminPage />
+                    <Suspense fallback={<RouteLoadingFallback />}>
+                      <PromosAdminPage />
+                    </Suspense>
                   ) : route.path === "/attendance" ? (
                     <AttendancePage />
                   ) : route.path === "/shifts" ? (
-                    <ShiftsPage />
+                    <Suspense fallback={<RouteLoadingFallback />}>
+                      <ShiftsPage />
+                    </Suspense>
                   ) : route.path === "/payroll" ? (
-                    <PayrollPreviewPage />
+                    <Suspense fallback={<RouteLoadingFallback />}>
+                      <PayrollPreviewPage />
+                    </Suspense>
                   ) : route.path === "/payslips" ? (
-                    <MyPayslipsPage />
+                    <Suspense fallback={<RouteLoadingFallback />}>
+                      <MyPayslipsPage />
+                    </Suspense>
                   ) : route.path === "/kanban" ? (
                     <KanbanBoardPage />
                   ) : route.path === "/admin/staff" ? (
-                    <StaffPage />
+                    <Suspense fallback={<RouteLoadingFallback />}>
+                      <StaffPage />
+                    </Suspense>
                   ) : route.path === "/admin/settings" ? (
-                    <SettingsPage />
+                    <Suspense fallback={<RouteLoadingFallback />}>
+                      <SettingsPage />
+                    </Suspense>
                   ) : route.path === "/today" ? (
                     <StaffTodayPage />
                   ) : (
@@ -111,14 +167,16 @@ export function App() {
                 path="/kanban/completed"
                 element={
                   <RoleGuard allowedRoles={["admin", "staff"]}>
-                    <CompletedTasksLogPage />
+                    <Suspense fallback={<RouteLoadingFallback />}>
+                      <CompletedTasksLogPage />
+                    </Suspense>
                   </RoleGuard>
                 }
               />
             </Route>
           </Route>
 
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<FallbackRedirect />} />
         </Routes>
 
         <Toaster position="top-right" />

@@ -103,7 +103,7 @@ function TrendChartTooltip({ active, payload }: TrendTooltipProps) {
         <div className="flex items-center justify-between gap-4">
           <span className="flex items-center gap-1.5 text-muted-foreground">
             <span className="inline-block size-2 rounded-xs bg-[#8F1D21]" />
-            Cash Collected
+            Total Collected
           </span>
           <span className="font-semibold text-brand tabular-nums">
             {formatCurrency(point.collected)}
@@ -255,7 +255,7 @@ export function DashboardPage() {
       "Section",
       "Date / Metric",
       "Booked Sales (PHP)",
-      "Cash Collected (PHP)",
+      "Total Collected (PHP)",
       "Primary Orders",
       "Linked Add-on Orders",
       "Notes",
@@ -273,7 +273,7 @@ export function DashboardPage() {
       ],
       [
         "KPI",
-        "Cash Collected (by payment date)",
+        "Total Collected (all methods, by payment date)",
         "",
         kpis.totalCollected.toFixed(2),
         "",
@@ -369,7 +369,7 @@ export function DashboardPage() {
         subtitle={
           rangeStart && rangeEnd
             ? `${formatStudioDate(rangeStart)}${rangeStart !== rangeEnd ? ` – ${formatStudioDate(rangeEnd)}` : ""} · Asia/Manila`
-            : "Revenue, cash collections, shoot output, and labor insights."
+            : "Revenue, payment collections, shoot output, and labor insights."
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -499,13 +499,13 @@ export function DashboardPage() {
 
               <Card className="rounded-md border border-primary/30 bg-card p-4 ring-0">
                 <p className="text-[11px] font-semibold tracking-wider text-brand uppercase">
-                  Cash Collected
+                  Total Collected
                 </p>
                 <p className="mt-1.5 text-2xl font-semibold text-foreground tabular-nums">
                   {formatCurrency(kpis.totalCollected)}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Cash basis by Manila payment date
+                  All methods · cash basis by Manila payment date
                 </p>
               </Card>
 
@@ -609,8 +609,8 @@ export function DashboardPage() {
                     Daily Revenue Trend
                   </h2>
                   <p className="text-xs text-muted-foreground">
-                    Booked sales by order date vs. cash collected by payment
-                    date (Asia/Manila).
+                    Booked sales by order date vs. total collected across all
+                    methods by Manila payment date.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-4 text-xs">
@@ -620,7 +620,7 @@ export function DashboardPage() {
                   </span>
                   <span className="flex items-center gap-1.5 text-foreground">
                     <span className="inline-block size-2.5 rounded-xs bg-[#8F1D21]" />
-                    Collected
+                    Total Collected
                   </span>
                 </div>
               </div>
@@ -672,7 +672,7 @@ export function DashboardPage() {
                       />
                       <Bar
                         dataKey="collected"
-                        name="Cash Collected"
+                        name="Total Collected"
                         fill="#8F1D21"
                         radius={[2, 2, 0, 0]}
                         maxBarSize={32}
