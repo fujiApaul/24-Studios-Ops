@@ -17,6 +17,7 @@ import { AttendancePage } from "@/features/attendance/AttendancePage";
 import { AuthProvider } from "@/features/auth/AuthProvider";
 import { LoginPage } from "@/features/auth/LoginPage";
 import { PendingActivationPage } from "@/features/auth/PendingActivationPage";
+import { ResetPasswordPage } from "@/features/auth/ResetPasswordPage";
 import { KanbanBoardPage } from "@/features/kanban/KanbanBoardPage";
 import { PosPage } from "@/features/pos/PosPage";
 import { StaffTodayPage } from "@/features/today/StaffTodayPage";
@@ -80,6 +81,8 @@ export function App() {
               </PublicOnlyRoute>
             }
           />
+
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
 
           <Route
             path="/pending-activation"

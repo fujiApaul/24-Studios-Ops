@@ -7,8 +7,100 @@ import {
   type ReactNode,
 } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { AuthContext, type AuthContextValue } from "@/features/auth/authContext";
+import {
+  AuthContext,
+  type AuthContextValue,
+  type AuthRecoveryError,
+} from "@/features/auth/authContext";
 import { isAdminRole, supabase, type Profile } from "@/lib/supabase";
+
+const RECOVERY_STORAGE_KEY = "ops_password_recovery";
+
+interface InitialRecoverySignals {
+  isRecovery: boolean;
+  error: AuthRecoveryError | null;
+}
+
+function persistRecoveryFlag(): void {
+  try {
+    window.sessionStorage.setItem(RECOVERY_STORAGE_KEY, "1");
+  } catch {
+    // Ignore storage access errors (e.g., restricted browser contexts)
+  }
+}
+
+function removeRecoveryFlag(): void {
+  try {
+    window.sessionStorage.removeItem(RECOVERY_STORAGE_KEY);
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+function readStoredRecoveryFlag(): boolean {
+  try {
+    return window.sessionStorage.getItem(RECOVERY_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function readInitialRecoverySignals(): InitialRecoverySignals {
+  if (typeof window === "undefined") {
+    return { isRecovery: false, error: null };
+  }
+
+  const rawHash = window.location.hash.startsWith("#")
+    ? window.location.hash.slice(1)
+    : window.location.hash;
+  const hashParams = new URLSearchParams(rawHash);
+  const searchParams = new URLSearchParams(window.location.search);
+
+  const linkType = (
+    hashParams.get("type") ??
+    searchParams.get("type") ??
+    ""
+  ).toLowerCase();
+
+  const errorCode =
+    hashParams.get("error_code") ?? searchParams.get("error_code");
+  const errorTag = hashParams.get("error") ?? searchParams.get("error");
+  const rawDescription =
+    hashParams.get("error_description") ?? searchParams.get("error_description");
+  const description = rawDescription
+    ? rawDescription.replace(/\+/g, " ").trim()
+    : null;
+
+  const hasError = Boolean(errorCode || errorTag || description);
+  const urlIndicatesRecovery = linkType === "recovery" || linkType === "invite";
+
+  if (hasError) {
+    removeRecoveryFlag();
+    return {
+      isRecovery: false,
+      error: {
+        code: errorCode ?? errorTag ?? null,
+        description,
+      },
+    };
+  }
+
+  if (urlIndicatesRecovery) {
+    persistRecoveryFlag();
+    return {
+      isRecovery: true,
+      error: null,
+    };
+  }
+
+  return {
+    isRecovery: readStoredRecoveryFlag(),
+    error: null,
+  };
+}
+
+// Capture synchronously at module load before Supabase strips URL hash tokens
+const INITIAL_RECOVERY_SIGNALS = readInitialRecoverySignals();
 
 async function fetchProfileById(userId: string): Promise<Profile | null> {
   const { data, error } = await supabase
@@ -29,10 +121,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(
+    () => INITIAL_RECOVERY_SIGNALS.isRecovery
+  );
+  const [recoveryError, setRecoveryError] = useState<AuthRecoveryError | null>(
+    () => INITIAL_RECOVERY_SIGNALS.error
+  );
 
   const requestIdRef = useRef(0);
   const activeUserIdRef = useRef<string | null>(null);
   const hasProfileRef = useRef(false);
+
+  const clearPasswordRecovery = useCallback((): void => {
+    removeRecoveryFlag();
+    setIsPasswordRecovery(false);
+  }, []);
+
+  const clearRecoveryError = useCallback((): void => {
+    setRecoveryError(null);
+  }, []);
 
   useEffect(() => {
     activeUserIdRef.current = session?.user.id ?? null;
@@ -94,7 +201,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!isMounted) return;
 
-      if (event === "SIGNED_OUT" || !nextSession?.user) {
+      if (event === "SIGNED_OUT") {
+        removeRecoveryFlag();
+        setIsPasswordRecovery(false);
+        requestIdRef.current += 1;
+        activeUserIdRef.current = null;
+        hasProfileRef.current = false;
+        setSession(null);
+        setProfile(null);
+        setLoading(false);
+        return;
+      }
+
+      if (!nextSession?.user) {
         requestIdRef.current += 1;
         activeUserIdRef.current = null;
         hasProfileRef.current = false;
@@ -105,6 +224,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       const nextUserId = nextSession.user.id;
+
+      if (event === "PASSWORD_RECOVERY") {
+        persistRecoveryFlag();
+        setIsPasswordRecovery(true);
+        setRecoveryError(null);
+        activeUserIdRef.current = nextUserId;
+        setSession(nextSession);
+
+        const requestId = ++requestIdRef.current;
+        queueMicrotask(() => {
+          void fetchProfileById(nextUserId).then((loadedProfile) => {
+            if (!isMounted || requestId !== requestIdRef.current) return;
+            hasProfileRef.current = loadedProfile !== null;
+            setProfile(loadedProfile);
+            setLoading(false);
+          });
+        });
+        return;
+      }
 
       if (event === "TOKEN_REFRESHED") {
         activeUserIdRef.current = nextUserId;
@@ -169,6 +307,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       const signedInSession = data.session;
       if (signedInSession?.user) {
+        removeRecoveryFlag();
+        setIsPasswordRecovery(false);
+        setRecoveryError(null);
         activeUserIdRef.current = signedInSession.user.id;
         setSession(signedInSession);
         setLoading(true);
@@ -194,6 +335,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       console.error("Failed to sign out:", error.message);
       throw error;
     }
+    removeRecoveryFlag();
+    setIsPasswordRecovery(false);
+    setRecoveryError(null);
     activeUserIdRef.current = null;
     hasProfileRef.current = false;
     setSession(null);
@@ -242,11 +386,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       isAdmin,
       isActive,
+      isPasswordRecovery,
+      recoveryError,
+      clearPasswordRecovery,
+      clearRecoveryError,
       signIn,
       signOut,
       refreshProfile,
     };
-  }, [session, profile, loading, signIn, signOut, refreshProfile]);
+  }, [
+    session,
+    profile,
+    loading,
+    isPasswordRecovery,
+    recoveryError,
+    clearPasswordRecovery,
+    clearRecoveryError,
+    signIn,
+    signOut,
+    refreshProfile,
+  ]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

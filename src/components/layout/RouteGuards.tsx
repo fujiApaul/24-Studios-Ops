@@ -1,14 +1,20 @@
 import type { ReactNode } from "react";
-import { Navigate, Outlet } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { AuthLoadingScreen } from "@/components/layout/AuthLoadingScreen";
 import { useAuth } from "@/hooks/useAuth";
 import { getDefaultRouteForRole, type UserRole } from "@/lib/supabase";
 
 export function PublicOnlyRoute({ children }: { children: ReactNode }) {
-  const { session, profile, isActive, loading } = useAuth();
+  const { session, profile, isActive, isPasswordRecovery, recoveryError, loading } =
+    useAuth();
+  const { pathname } = useLocation();
 
   if (loading) {
     return <AuthLoadingScreen />;
+  }
+
+  if ((isPasswordRecovery || recoveryError) && pathname !== "/reset-password") {
+    return <Navigate to="/reset-password" replace />;
   }
 
   if (session && !isActive) {
@@ -23,10 +29,16 @@ export function PublicOnlyRoute({ children }: { children: ReactNode }) {
 }
 
 export function PendingOnlyRoute({ children }: { children: ReactNode }) {
-  const { session, profile, isActive, loading } = useAuth();
+  const { session, profile, isActive, isPasswordRecovery, recoveryError, loading } =
+    useAuth();
+  const { pathname } = useLocation();
 
   if (loading) {
     return <AuthLoadingScreen />;
+  }
+
+  if ((isPasswordRecovery || recoveryError) && pathname !== "/reset-password") {
+    return <Navigate to="/reset-password" replace />;
   }
 
   if (!session) {
@@ -41,10 +53,16 @@ export function PendingOnlyRoute({ children }: { children: ReactNode }) {
 }
 
 export function RequireActiveAuth() {
-  const { session, isActive, loading } = useAuth();
+  const { session, isActive, isPasswordRecovery, recoveryError, loading } =
+    useAuth();
+  const { pathname } = useLocation();
 
   if (loading) {
     return <AuthLoadingScreen />;
+  }
+
+  if ((isPasswordRecovery || recoveryError) && pathname !== "/reset-password") {
+    return <Navigate to="/reset-password" replace />;
   }
 
   if (!session) {
@@ -65,10 +83,16 @@ export function RoleGuard({
   allowedRoles: readonly UserRole[];
   children: ReactNode;
 }) {
-  const { profile, isActive, isAdmin, loading } = useAuth();
+  const { profile, isActive, isAdmin, isPasswordRecovery, recoveryError, loading } =
+    useAuth();
+  const { pathname } = useLocation();
 
   if (loading) {
     return <AuthLoadingScreen />;
+  }
+
+  if ((isPasswordRecovery || recoveryError) && pathname !== "/reset-password") {
+    return <Navigate to="/reset-password" replace />;
   }
 
   const hasAccess =
@@ -83,20 +107,31 @@ export function RoleGuard({
 }
 
 export function RoleHomeRedirect() {
-  const { profile, loading } = useAuth();
+  const { profile, isPasswordRecovery, recoveryError, loading } = useAuth();
+  const { pathname } = useLocation();
 
   if (loading) {
     return <AuthLoadingScreen />;
+  }
+
+  if ((isPasswordRecovery || recoveryError) && pathname !== "/reset-password") {
+    return <Navigate to="/reset-password" replace />;
   }
 
   return <Navigate to={getDefaultRouteForRole(profile?.role)} replace />;
 }
 
 export function FallbackRedirect() {
-  const { session, isActive, loading } = useAuth();
+  const { session, isActive, isPasswordRecovery, recoveryError, loading } =
+    useAuth();
+  const { pathname } = useLocation();
 
   if (loading) {
     return <AuthLoadingScreen />;
+  }
+
+  if ((isPasswordRecovery || recoveryError) && pathname !== "/reset-password") {
+    return <Navigate to="/reset-password" replace />;
   }
 
   if (!session) {
