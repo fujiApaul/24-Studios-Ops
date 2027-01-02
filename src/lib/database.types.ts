@@ -667,35 +667,59 @@ export type Database = {
       }
       profiles: {
         Row: {
+          address: string | null
+          avatar_url: string | null
+          birthdate: string | null
           created_at: string
           daily_rate: number
           email: string
+          emergency_contact_name: string | null
+          emergency_contact_phone: string | null
           full_name: string
+          hired_at: string | null
           id: string
           is_active: boolean
+          job_title: string | null
+          phone: string | null
           role: string
           schedule_color: string | null
           updated_at: string
         }
         ComputedFields: never
         Insert: {
+          address?: string | null
+          avatar_url?: string | null
+          birthdate?: string | null
           created_at?: string
           daily_rate?: number
           email: string
+          emergency_contact_name?: string | null
+          emergency_contact_phone?: string | null
           full_name: string
+          hired_at?: string | null
           id: string
           is_active?: boolean
+          job_title?: string | null
+          phone?: string | null
           role?: string
           schedule_color?: string | null
           updated_at?: string
         }
         Update: {
+          address?: string | null
+          avatar_url?: string | null
+          birthdate?: string | null
           created_at?: string
           daily_rate?: number
           email?: string
+          emergency_contact_name?: string | null
+          emergency_contact_phone?: string | null
           full_name?: string
+          hired_at?: string | null
           id?: string
           is_active?: boolean
+          job_title?: string | null
+          phone?: string | null
           role?: string
           schedule_color?: string | null
           updated_at?: string
@@ -1400,6 +1424,43 @@ export type Database = {
       update_backdrop_status: {
         Args: { p_backdrop_id: string; p_status: string }
         Returns: undefined
+      }
+      update_my_profile: {
+        Args: {
+          p_address?: string | null
+          p_avatar_url?: string | null
+          p_birthdate?: string | null
+          p_clear_avatar?: boolean
+          p_emergency_contact_name?: string | null
+          p_emergency_contact_phone?: string | null
+          p_full_name: string
+          p_phone?: string | null
+        }
+        Returns: {
+          address: string | null
+          avatar_url: string | null
+          birthdate: string | null
+          created_at: string
+          daily_rate: number
+          email: string
+          emergency_contact_name: string | null
+          emergency_contact_phone: string | null
+          full_name: string
+          hired_at: string | null
+          id: string
+          is_active: boolean
+          job_title: string | null
+          phone: string | null
+          role: string
+          schedule_color: string | null
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "profiles"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       update_staff_schedule_color: {
         Args: { p_color: string | null; p_user_id: string }

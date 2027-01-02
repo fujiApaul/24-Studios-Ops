@@ -20,14 +20,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { StaffAvatar } from "@/components/ui/StaffAvatar";
 import { Switch } from "@/components/ui/switch";
 import {
   STUDIO_SCHEDULE_PALETTE,
   resolveStaffScheduleColor,
   type ScheduleColorKey,
 } from "@/features/attendance/scheduleColors";
-import { getStaffInitials } from "@/features/payroll/types";
+import {
+  calculateAge,
+  formatTenure,
+} from "@/features/profile/profileUtils";
 import { formatStaffError } from "@/features/staff/types";
+import { useAuth } from "@/hooks/useAuth";
+import { formatStudioDate } from "@/lib/format";
 import { useOnlineStatus } from "@/lib/offline";
 import { supabase, type Profile, type UserRole } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
@@ -57,9 +63,12 @@ function EditStaffForm({
   onSaved,
 }: EditStaffFormProps) {
   const isOnline = useOnlineStatus();
+  const { refreshProfile } = useAuth();
   const isRoleOrStatusLocked = isSelf || isLastActiveAdmin;
 
   const [fullName, setFullName] = useState(member.full_name);
+  const [jobTitle, setJobTitle] = useState(member.job_title ?? "");
+  const [hiredAt, setHiredAt] = useState(member.hired_at ?? "");
   const [role, setRole] = useState<UserRole>(
     member.role === "admin" ? "admin" : "staff"
   );
@@ -178,6 +187,8 @@ function EditStaffForm({
           full_name: trimmedName,
           daily_rate: roundedRate,
           schedule_color: scheduleColor,
+          job_title: jobTitle.trim() || null,
+          hired_at: hiredAt || null,
         })
         .eq("id", member.id);
 
@@ -186,6 +197,10 @@ function EditStaffForm({
         setError(msg);
         toast.error(msg);
         return;
+      }
+
+      if (isSelf) {
+        await refreshProfile();
       }
 
       toast.success(`${trimmedName}'s profile updated.`);
@@ -197,19 +212,26 @@ function EditStaffForm({
     }
   };
 
+  const memberAge = calculateAge(member.birthdate);
+  const tenurePreview = hiredAt ? formatTenure(hiredAt) : null;
+  const hasPersonalDetails = Boolean(
+    member.phone ||
+      member.birthdate ||
+      member.address ||
+      member.emergency_contact_name ||
+      member.emergency_contact_phone
+  );
+
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <div className="flex items-center gap-3 rounded-md border border-[#E5E5E3] bg-[#F8F8F7] px-3.5 py-2.5">
-        <span
-          className="inline-flex size-9 shrink-0 items-center justify-center rounded-md border text-xs font-semibold"
-          style={{
-            backgroundColor: resolvedSwatch.bg,
-            borderColor: resolvedSwatch.border,
-            color: resolvedSwatch.text,
-          }}
-        >
-          {getStaffInitials(fullName || member.full_name)}
-        </span>
+        <StaffAvatar
+          userId={member.id}
+          fullName={fullName || member.full_name}
+          avatarUrl={member.avatar_url}
+          scheduleColor={scheduleColor}
+          size="md"
+        />
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-foreground">
             {fullName || member.full_name}
@@ -233,6 +255,45 @@ function EditStaffForm({
           disabled={saving || !isOnline}
           className="min-h-11 rounded-md border-[#E5E5E3]"
         />
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label htmlFor="staff-job-title" className="text-xs font-medium">
+            Job Title
+          </Label>
+          <Input
+            id="staff-job-title"
+            type="text"
+            maxLength={80}
+            placeholder="e.g., Studio Photographer"
+            value={jobTitle}
+            onChange={(e) => setJobTitle(e.target.value)}
+            disabled={saving || !isOnline}
+            className="min-h-11 rounded-md border-[#E5E5E3]"
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor="staff-hired-at" className="text-xs font-medium">
+              Date Hired
+            </Label>
+            {tenurePreview && tenurePreview !== "Not set" && (
+              <span className="text-[10px] font-medium text-muted-foreground tabular-nums">
+                {tenurePreview}
+              </span>
+            )}
+          </div>
+          <Input
+            id="staff-hired-at"
+            type="date"
+            value={hiredAt}
+            onChange={(e) => setHiredAt(e.target.value)}
+            disabled={saving || !isOnline}
+            className="min-h-11 rounded-md border-[#E5E5E3] tabular-nums"
+          />
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -349,6 +410,53 @@ function EditStaffForm({
           onCheckedChange={handleRequestToggleActive}
           disabled={saving || !isOnline || isRoleOrStatusLocked}
         />
+      </div>
+
+      <div className="rounded-md border border-[#E5E5E3] bg-[#F8F8F7] px-3.5 py-3">
+        <p className="mb-2 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+          Personal &amp; Emergency Contact (Read-Only)
+        </p>
+        {hasPersonalDetails ? (
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-1.5 text-xs sm:grid-cols-2">
+            <div>
+              <dt className="text-muted-foreground">Phone</dt>
+              <dd className="font-medium text-foreground tabular-nums">
+                {member.phone ?? "—"}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Birthdate / Age</dt>
+              <dd className="font-medium text-foreground tabular-nums">
+                {member.birthdate
+                  ? `${formatStudioDate(member.birthdate)}${memberAge !== null ? ` (${memberAge} yrs)` : ""}`
+                  : "—"}
+              </dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="text-muted-foreground">Address</dt>
+              <dd className="font-medium text-foreground">
+                {member.address ?? "—"}
+              </dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="text-muted-foreground">Emergency Contact</dt>
+              <dd className="font-medium text-foreground tabular-nums">
+                {member.emergency_contact_name || member.emergency_contact_phone
+                  ? [
+                      member.emergency_contact_name,
+                      member.emergency_contact_phone,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : "—"}
+              </dd>
+            </div>
+          </dl>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            Not yet filled in by this team member on their profile page.
+          </p>
+        )}
       </div>
 
       {lockReason && (
@@ -490,8 +598,8 @@ export function EditStaffDialog({
             Edit Staff Account
           </DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">
-            Update display name, access role, daily rate, schedule color, or
-            activation status.
+            Update display name, job title, hire date, access role, daily rate,
+            schedule color, or activation status.
           </DialogDescription>
         </DialogHeader>
 

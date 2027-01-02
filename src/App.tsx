@@ -67,6 +67,11 @@ const CompletedTasksLogPage = lazy(() =>
     default: m.CompletedTasksLogPage,
   }))
 );
+const ProfilePage = lazy(() =>
+  import("@/features/profile/ProfilePage").then((m) => ({
+    default: m.ProfilePage,
+  }))
+);
 
 export function App() {
   return (
@@ -172,6 +177,17 @@ export function App() {
                   <RoleGuard allowedRoles={["admin", "staff"]}>
                     <Suspense fallback={<RouteLoadingFallback />}>
                       <CompletedTasksLogPage />
+                    </Suspense>
+                  </RoleGuard>
+                }
+              />
+
+              <Route
+                path="/profile"
+                element={
+                  <RoleGuard allowedRoles={["admin", "staff"]}>
+                    <Suspense fallback={<RouteLoadingFallback />}>
+                      <ProfilePage />
                     </Suspense>
                   </RoleGuard>
                 }

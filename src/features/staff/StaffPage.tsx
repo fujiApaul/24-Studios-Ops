@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { StaffAvatar } from "@/components/ui/StaffAvatar";
 import {
   Table,
   TableBody,
@@ -25,8 +26,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { resolveStaffScheduleColor } from "@/features/attendance/scheduleColors";
-import { getStaffInitials } from "@/features/payroll/types";
 import { EditStaffDialog } from "@/features/staff/EditStaffDialog";
 import { formatStaffError, type StaffStatusFilter } from "@/features/staff/types";
 import { useAuth } from "@/hooks/useAuth";
@@ -108,7 +107,8 @@ export function StaffPage() {
       if (q.length > 0) {
         return (
           p.full_name.toLowerCase().includes(q) ||
-          p.email.toLowerCase().includes(q)
+          p.email.toLowerCase().includes(q) ||
+          (p.job_title ?? "").toLowerCase().includes(q)
         );
       }
       return true;
@@ -338,10 +338,6 @@ export function StaffPage() {
                 </TableHeader>
                 <TableBody>
                   {filteredProfiles.map((member) => {
-                    const swatch = resolveStaffScheduleColor(
-                      member.id,
-                      member.schedule_color
-                    );
                     const isSelf = member.id === currentUserId;
                     const rateValue = Number(member.daily_rate);
                     const isZeroRate = rateValue <= 0;
@@ -350,27 +346,31 @@ export function StaffPage() {
                       <TableRow key={member.id} className="border-[#E5E5E3]">
                         <TableCell className="px-4">
                           <div className="flex items-center gap-2.5">
-                            <span
-                              className="inline-flex size-8 shrink-0 items-center justify-center rounded-md border text-xs font-semibold"
-                              style={{
-                                backgroundColor: swatch.bg,
-                                borderColor: swatch.border,
-                                color: swatch.text,
-                              }}
-                            >
-                              {getStaffInitials(member.full_name)}
-                            </span>
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-medium text-foreground">
-                                {member.full_name}
-                              </span>
-                              {isSelf && (
-                                <Badge
-                                  variant="outline"
-                                  className="rounded-md border-[#E5E5E3] bg-secondary px-1.5 py-0 text-[10px] font-semibold text-muted-foreground uppercase"
-                                >
-                                  You
-                                </Badge>
+                            <StaffAvatar
+                              userId={member.id}
+                              fullName={member.full_name}
+                              avatarUrl={member.avatar_url}
+                              scheduleColor={member.schedule_color}
+                              size="sm"
+                            />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="truncate font-medium text-foreground">
+                                  {member.full_name}
+                                </span>
+                                {isSelf && (
+                                  <Badge
+                                    variant="outline"
+                                    className="rounded-md border-[#E5E5E3] bg-secondary px-1.5 py-0 text-[10px] font-semibold text-muted-foreground uppercase"
+                                  >
+                                    You
+                                  </Badge>
+                                )}
+                              </div>
+                              {member.job_title && (
+                                <p className="truncate text-[11px] text-muted-foreground">
+                                  {member.job_title}
+                                </p>
                               )}
                             </div>
                           </div>
@@ -451,10 +451,6 @@ export function StaffPage() {
           {/* Mobile Cards */}
           <div className="space-y-3 md:hidden">
             {filteredProfiles.map((member) => {
-              const swatch = resolveStaffScheduleColor(
-                member.id,
-                member.schedule_color
-              );
               const isSelf = member.id === currentUserId;
               const rateValue = Number(member.daily_rate);
               const isZeroRate = rateValue <= 0;
@@ -466,16 +462,13 @@ export function StaffPage() {
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2.5">
-                      <span
-                        className="inline-flex size-9 shrink-0 items-center justify-center rounded-md border text-xs font-semibold"
-                        style={{
-                          backgroundColor: swatch.bg,
-                          borderColor: swatch.border,
-                          color: swatch.text,
-                        }}
-                      >
-                        {getStaffInitials(member.full_name)}
-                      </span>
+                      <StaffAvatar
+                        userId={member.id}
+                        fullName={member.full_name}
+                        avatarUrl={member.avatar_url}
+                        scheduleColor={member.schedule_color}
+                        size="md"
+                      />
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <p className="truncate text-sm font-semibold text-foreground">
@@ -491,7 +484,9 @@ export function StaffPage() {
                           )}
                         </div>
                         <p className="truncate text-xs text-muted-foreground">
-                          {member.email}
+                          {member.job_title
+                            ? `${member.job_title} · ${member.email}`
+                            : member.email}
                         </p>
                       </div>
                     </div>

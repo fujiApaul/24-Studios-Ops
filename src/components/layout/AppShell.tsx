@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
-import { KeyRound, LogOut, Menu } from "lucide-react";
+import { ChevronRight, LogOut, Menu } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmActionDialog } from "@/components/ConfirmActionDialog";
 import { Badge } from "@/components/ui/badge";
@@ -12,21 +12,11 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { StaffAvatar } from "@/components/ui/StaffAvatar";
 import { getNavGroupsForRole } from "@/config/navigation";
-import { ChangePasswordDialog } from "@/features/auth/ChangePasswordDialog";
 import { useAuth } from "@/hooks/useAuth";
 import { isAdminRole, type UserRole } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
-
-function getInitials(name: string): string {
-  const parts = name
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (parts.length === 0) return "24";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
 
 function RoleBadge({ role }: { role: UserRole }) {
   if (role === "admin") {
@@ -51,26 +41,29 @@ function RoleBadge({ role }: { role: UserRole }) {
 }
 
 interface SidebarContentProps {
+  userId: string | null;
   role: UserRole;
   displayName: string;
   email: string;
-  onRequestChangePassword: () => void;
+  avatarUrl: string | null;
+  scheduleColor: string | null;
   onRequestSignOut: () => void;
   onNavigate?: () => void;
   mobile?: boolean;
 }
 
 function SidebarContent({
+  userId,
   role,
   displayName,
   email,
-  onRequestChangePassword,
+  avatarUrl,
+  scheduleColor,
   onRequestSignOut,
   onNavigate,
   mobile = false,
 }: SidebarContentProps) {
   const navGroups = getNavGroupsForRole(role);
-  const initials = getInitials(displayName);
 
   return (
     <div className="flex h-full flex-col justify-start bg-card">
@@ -134,53 +127,66 @@ function SidebarContent({
         ))}
       </nav>
 
-      <div className="mt-auto shrink-0 border-t border-[#E5E5E3] p-3">
-        <div className="mb-2.5 flex items-center gap-2.5 px-1">
-          <div
-            aria-hidden="true"
-            className="flex size-8 shrink-0 items-center justify-center rounded-md border border-[#E5E5E3] bg-secondary text-xs font-semibold text-foreground"
-          >
-            {initials}
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center justify-between gap-1.5">
-              <p className="truncate text-xs font-semibold text-foreground">
-                {displayName}
-              </p>
-              <RoleBadge role={role} />
-            </div>
-            <p className="truncate text-[11px] text-muted-foreground">{email}</p>
-          </div>
-        </div>
+      <div className="mt-auto shrink-0 space-y-2 border-t border-[#E5E5E3] p-3">
+        <NavLink
+          to="/profile"
+          onClick={onNavigate}
+          aria-label="Open my profile"
+          className={({ isActive }) =>
+            cn(
+              "group flex min-h-11 w-full items-center gap-2.5 rounded-md border px-2 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+              isActive
+                ? "border-brand-border bg-brand-subtle/40"
+                : "border-transparent hover:border-[#E5E5E3] hover:bg-secondary/70"
+            )
+          }
+        >
+          {({ isActive }) => (
+            <>
+              <StaffAvatar
+                userId={userId}
+                fullName={displayName}
+                avatarUrl={avatarUrl}
+                scheduleColor={scheduleColor}
+                size="sm"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1.5">
+                  <p className="truncate text-xs font-semibold text-foreground">
+                    {displayName}
+                  </p>
+                  <RoleBadge role={role} />
+                </div>
+                <p className="truncate text-[11px] text-muted-foreground">
+                  {email}
+                </p>
+              </div>
+              <ChevronRight
+                className={cn(
+                  "size-3.5 shrink-0 transition-colors",
+                  isActive
+                    ? "text-brand"
+                    : "text-muted-foreground group-hover:text-foreground"
+                )}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+            </>
+          )}
+        </NavLink>
 
-        <div className="space-y-1.5">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onRequestChangePassword}
-            className="min-h-11 w-full justify-start gap-2 rounded-md border-[#E5E5E3] bg-card text-sm font-medium text-foreground hover:bg-secondary"
-          >
-            <KeyRound
-              className="size-4"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-            Change Password
-          </Button>
-
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onRequestSignOut}
-            className={cn(
-              "w-full justify-start gap-2 rounded-md border-[#E5E5E3] bg-card text-sm font-medium text-foreground hover:bg-secondary",
-              mobile ? "min-h-11" : "min-h-10"
-            )}
-          >
-            <LogOut className="size-4" strokeWidth={1.75} aria-hidden="true" />
-            Sign Out
-          </Button>
-        </div>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onRequestSignOut}
+          className={cn(
+            "w-full justify-start gap-2 rounded-md border-[#E5E5E3] bg-card text-sm font-medium text-foreground hover:bg-secondary",
+            mobile ? "min-h-11" : "min-h-10"
+          )}
+        >
+          <LogOut className="size-4" strokeWidth={1.75} aria-hidden="true" />
+          Sign Out
+        </Button>
       </div>
     </div>
   );
@@ -189,18 +195,15 @@ function SidebarContent({
 export function AppShell() {
   const { user, profile, signOut } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
 
+  const userId = profile?.id ?? user?.id ?? null;
   const role: UserRole = isAdminRole(profile?.role) ? "admin" : "staff";
   const displayName =
     profile?.full_name?.trim() || user?.email?.split("@")[0] || "Studio User";
   const email = profile?.email ?? user?.email ?? "";
-
-  const handleRequestChangePassword = () => {
-    setMobileMenuOpen(false);
-    setChangePasswordOpen(true);
-  };
+  const avatarUrl = profile?.avatar_url ?? null;
+  const scheduleColor = profile?.schedule_color ?? null;
 
   const handleConfirmSignOut = async () => {
     setMobileMenuOpen(false);
@@ -213,10 +216,12 @@ export function AppShell() {
       {/* Desktop & tablet persistent sidebar */}
       <aside className="sticky top-0 hidden h-screen shrink-0 justify-start border-r border-[#E5E5E3] bg-card md:flex md:w-56 md:flex-col lg:w-60">
         <SidebarContent
+          userId={userId}
           role={role}
           displayName={displayName}
           email={email}
-          onRequestChangePassword={handleRequestChangePassword}
+          avatarUrl={avatarUrl}
+          scheduleColor={scheduleColor}
           onRequestSignOut={() => setSignOutConfirmOpen(true)}
         />
       </aside>
@@ -234,21 +239,18 @@ export function AppShell() {
             </SheetDescription>
           </SheetHeader>
           <SidebarContent
+            userId={userId}
             role={role}
             displayName={displayName}
             email={email}
-            onRequestChangePassword={handleRequestChangePassword}
+            avatarUrl={avatarUrl}
+            scheduleColor={scheduleColor}
             onRequestSignOut={() => setSignOutConfirmOpen(true)}
             onNavigate={() => setMobileMenuOpen(false)}
             mobile
           />
         </SheetContent>
       </Sheet>
-
-      <ChangePasswordDialog
-        open={changePasswordOpen}
-        onOpenChange={setChangePasswordOpen}
-      />
 
       <ConfirmActionDialog
         open={signOutConfirmOpen}
