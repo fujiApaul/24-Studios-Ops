@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
-import { LogOut, Menu } from "lucide-react";
+import { KeyRound, LogOut, Menu } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmActionDialog } from "@/components/ConfirmActionDialog";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +13,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { getNavGroupsForRole } from "@/config/navigation";
+import { ChangePasswordDialog } from "@/features/auth/ChangePasswordDialog";
 import { useAuth } from "@/hooks/useAuth";
 import { isAdminRole, type UserRole } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
@@ -53,6 +54,7 @@ interface SidebarContentProps {
   role: UserRole;
   displayName: string;
   email: string;
+  onRequestChangePassword: () => void;
   onRequestSignOut: () => void;
   onNavigate?: () => void;
   mobile?: boolean;
@@ -62,6 +64,7 @@ function SidebarContent({
   role,
   displayName,
   email,
+  onRequestChangePassword,
   onRequestSignOut,
   onNavigate,
   mobile = false,
@@ -150,18 +153,34 @@ function SidebarContent({
           </div>
         </div>
 
-        <Button
-          type="button"
-          variant="outline"
-          onClick={onRequestSignOut}
-          className={cn(
-            "w-full justify-start gap-2 rounded-md border-[#E5E5E3] bg-card text-sm font-medium text-foreground hover:bg-secondary",
-            mobile ? "min-h-11" : "min-h-10"
-          )}
-        >
-          <LogOut className="size-4" strokeWidth={1.75} aria-hidden="true" />
-          Sign Out
-        </Button>
+        <div className="space-y-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onRequestChangePassword}
+            className="min-h-11 w-full justify-start gap-2 rounded-md border-[#E5E5E3] bg-card text-sm font-medium text-foreground hover:bg-secondary"
+          >
+            <KeyRound
+              className="size-4"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            Change Password
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onRequestSignOut}
+            className={cn(
+              "w-full justify-start gap-2 rounded-md border-[#E5E5E3] bg-card text-sm font-medium text-foreground hover:bg-secondary",
+              mobile ? "min-h-11" : "min-h-10"
+            )}
+          >
+            <LogOut className="size-4" strokeWidth={1.75} aria-hidden="true" />
+            Sign Out
+          </Button>
+        </div>
       </div>
     </div>
   );
@@ -170,12 +189,18 @@ function SidebarContent({
 export function AppShell() {
   const { user, profile, signOut } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
 
   const role: UserRole = isAdminRole(profile?.role) ? "admin" : "staff";
   const displayName =
     profile?.full_name?.trim() || user?.email?.split("@")[0] || "Studio User";
   const email = profile?.email ?? user?.email ?? "";
+
+  const handleRequestChangePassword = () => {
+    setMobileMenuOpen(false);
+    setChangePasswordOpen(true);
+  };
 
   const handleConfirmSignOut = async () => {
     setMobileMenuOpen(false);
@@ -191,6 +216,7 @@ export function AppShell() {
           role={role}
           displayName={displayName}
           email={email}
+          onRequestChangePassword={handleRequestChangePassword}
           onRequestSignOut={() => setSignOutConfirmOpen(true)}
         />
       </aside>
@@ -211,12 +237,18 @@ export function AppShell() {
             role={role}
             displayName={displayName}
             email={email}
+            onRequestChangePassword={handleRequestChangePassword}
             onRequestSignOut={() => setSignOutConfirmOpen(true)}
             onNavigate={() => setMobileMenuOpen(false)}
             mobile
           />
         </SheetContent>
       </Sheet>
+
+      <ChangePasswordDialog
+        open={changePasswordOpen}
+        onOpenChange={setChangePasswordOpen}
+      />
 
       <ConfirmActionDialog
         open={signOutConfirmOpen}

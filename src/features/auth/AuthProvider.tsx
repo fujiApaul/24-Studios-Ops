@@ -307,12 +307,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       const signedInSession = data.session;
       if (signedInSession?.user) {
+        const userChanged = activeUserIdRef.current !== signedInSession.user.id;
         removeRecoveryFlag();
         setIsPasswordRecovery(false);
         setRecoveryError(null);
         activeUserIdRef.current = signedInSession.user.id;
         setSession(signedInSession);
-        setLoading(true);
+        if (userChanged || !hasProfileRef.current) {
+          setLoading(true);
+        }
 
         const loadedProfile = await fetchProfileById(signedInSession.user.id);
 
